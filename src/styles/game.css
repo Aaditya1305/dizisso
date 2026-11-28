@@ -1498,3 +1498,25 @@
     padding: 8px;
   }
 }
+/* Mantém a leitura confortável e evita zoom automático do Safari ao escrever a pista. */
+@media (max-width: 600px) {
+  .clue-field input {
+    font-size: 16px;
+  }
+  .clue-field > span {
+    font-size: 14px;
+  }
+  .phase-description,
+  .waiting-screen > .muted {
+    font-size: 16px;
+  }
+  .gesture-hint,
+  .action-caption,
+  .play-footer {
+    font-size: 12px;
+  }
+  .play-screen > .eyebrow {
+    font-size: 12px;
+    letter-spacing: 1px;
+  }
+}

@@ -73,6 +73,7 @@ export class Room {
   private peers = new Map<string, Peer>();
   private epoch = uid();
   private hostEpoch = "";
+  private authenticatedEpoch = "";
   private clientKey: CryptoKey | null = null;
   private hostPublic = "";
   private serial: Promise<unknown> = Promise.resolve();
@@ -459,6 +460,13 @@ export class Room {
         notice.epoch !== this.hostEpoch ||
         fingerprint !== this.hostPublic
       ) {
+        this.authenticatedEpoch = "";
+        this.update({
+          connection: this.current.view ? "reconnecting" : "connecting",
+          message: this.current.view
+            ? "Retomando a sala com o organizador…"
+            : "Entrando na sala…",
+        });
         this.hostEpoch = notice.epoch;
         this.hostPublic = fingerprint;
         this.clientKey = await sharedKey(
@@ -474,8 +482,13 @@ export class Room {
       if (!this.clientKey || packet.epoch !== this.hostEpoch) return;
       const message = await unseal<Reply>(this.clientKey, packet.sealed, topic);
       if (message.kind === "view") {
+        const resuming =
+          this.authenticatedEpoch !== this.hostEpoch ||
+          this.current.connection !== "connected";
+        this.authenticatedEpoch = this.hostEpoch;
         if (message.ack === this.pendingAction?.id) this.pendingAction = null;
         if (
+          !resuming &&
           this.current.view &&
           message.view.revision < this.current.view.revision
         ) {
@@ -486,6 +499,21 @@ export class Room {
         this.session.playerId = message.playerId;
         saveSession(this.session);
         this.lastViewAt = Date.now();
+        if (resuming && this.pendingAction) {
+          if (
+            this.pendingAction.round === message.view.round &&
+            this.pendingAction.phase === message.view.phase
+          ) {
+            this.pendingAction.at = Date.now();
+            void this.sendRequest({
+              kind: "action",
+              action: this.pendingAction.action,
+              id: this.pendingAction.id,
+              round: this.pendingAction.round,
+              phase: this.pendingAction.phase,
+            });
+          } else this.pendingAction = null;
+        }
         this.update({
           view: message.view,
           connection: "connected",

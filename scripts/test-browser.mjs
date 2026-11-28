@@ -482,6 +482,13 @@ try {
             { timeout: 20000 },
           );
         hostRestored = true;
+        await expect
+          .poll(
+            async () =>
+              (await states()).players.filter((p) => p.connected).length,
+            { timeout: 20000 },
+          )
+          .toBe(count);
         expect((await states()).players).toHaveLength(count);
         if (count === 10 && !live) {
           // Derruba completamente um caminho. A rodada seguinte precisa usar só o outro.

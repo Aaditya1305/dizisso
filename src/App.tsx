@@ -1,0 +1,790 @@
+import { useEffect, useRef, useState } from "react";
+import { CARD_IDS, provisionalDeck } from "./cards";
+import { COLORS, type Action, type View } from "./engine/types";
+import { displayedScore } from "./engine/game";
+import { Room, type RoomUpdate } from "./network/room";
+import { clearSession, readSession, type Session } from "./network/storage";
+import { formatCode, normalizeCode } from "./network/crypto";
+import { useClock } from "./hooks/useClock";
+import { useSound } from "./hooks/useSound";
+import { Board, currentMovement, movementText, Pawn } from "./components/Board";
+import { Card } from "./components/Card";
+import { Home } from "./components/Home";
+import { Icon } from "./components/Icon";
+import { invitation, Lobby } from "./components/Lobby";
+import { Modal } from "./components/Modal";
+import { Play } from "./components/Play";
+import { Rules } from "./components/Rules";
+
+const initialState: RoomUpdate = {
+  view: null,
+  connection: "connecting",
+  message: "",
+  relays: { connected: 0, total: 2 },
+  pending: false,
+};
+type WakeLock = {
+  release: () => Promise<void>;
+  released: boolean;
+  addEventListener: (type: string, fn: () => void) => void;
+};
+function ScoreStrip({
+  view,
+  now,
+  presentation,
+}: {
+  view: View;
+  now: number;
+  presentation: boolean;
+}) {
+  return (
+    <div className="score-strip" aria-label="Placar">
+      {view.players.map((p) => (
+        <div
+          className={`score-chip ${p.id === view.me?.id ? "is-me" : ""}`}
+          key={p.id}
+        >
+          <i style={{ background: COLORS[p.color].hex }} />
+          <span>{p.name}</span>
+          <b>
+            {displayedScore(
+              p.id,
+              p.score,
+              presentation ? view.result : null,
+              now,
+            )}
+          </b>
+        </div>
+      ))}
+    </div>
+  );
+}
+function Podium({
+  view,
+  send,
+  now,
+}: {
+  view: View;
+  send: (action: Action) => void;
+  now: number;
+}) {
+  const sorted = [...view.players].sort((a, b) => b.score - a.score);
+  const winners = sorted.filter((p) => p.score === sorted[0].score);
+  return (
+    <section className="podium-screen">
+      <span className="eyebrow">UMA HISTÓRIA PARA CONTAR</span>
+      <div className="winner-crown">
+        <Icon name="crown" />
+      </div>
+      <h1>
+        {winners.length > 2
+          ? `${winners.length} imaginações,`
+          : winners.map((p) => p.name).join(" e ")}
+        <br />
+        <em>
+          {winners.length > 2
+            ? "uma vitória compartilhada."
+            : winners.length > 1
+              ? "imaginaram mais longe."
+              : "imaginou mais longe."}
+        </em>
+      </h1>
+      <p>A melhor parte foi descobrir como vocês pensam.</p>
+      <div className="final-ranking">
+        {sorted.map((p, i) => (
+          <div key={p.id}>
+            <span className="rank">
+              {i > 0 && sorted[i - 1].score === p.score ? "=" : i + 1}
+            </span>
+            <Pawn color={p.color} />
+            <b>{p.name}</b>
+            <span>{p.score} casas</span>
+          </div>
+        ))}
+      </div>
+      {view.isOwner ? (
+        <button
+          className="button primary"
+          onClick={() => send({ type: "rematch" })}
+        >
+          Mais uma história?
+        </button>
+      ) : (
+        <p className="muted">Quem criou a sala pode preparar outra partida.</p>
+      )}
+      <details>
+        <summary>Rever o tabuleiro</summary>
+        <Board view={view} now={now} compact />
+      </details>
+    </section>
+  );
+}
+export default function App() {
+  const [saved, setSaved] = useState<Session | null>(() => readSession());
+  const [room, setRoom] = useState<Room | null>(null);
+  const roomRef = useRef<Room | null>(null);
+  const [state, setState] = useState<RoomUpdate>(initialState);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [menu, setMenu] = useState(false);
+  const [rules, setRules] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [zoom, setZoom] = useState<number | null>(null);
+  const [screen, setScreen] = useState(false);
+  const [toast, setToast] = useState("");
+  const [leaving, setLeaving] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<Action | null>(null);
+  const wakeLock = useRef<WakeLock | null>(null);
+  const { view } = state;
+  const now = useClock(view?.serverTime);
+  const sound = useSound();
+  const rawCode = normalizeCode(
+    new URLSearchParams(location.search).get("sala") ?? "",
+  );
+  const presentation = !!view && view.phase === "reveal";
+  const presentationDone = !!view?.result && now >= view.result.endsAt;
+  const move = view ? currentMovement(view, now) : undefined;
+  const send = (action: Action) => {
+    sound.prime();
+    roomRef.current?.send(action);
+  };
+  const notify = (message: string) => {
+    setToast(message);
+    setTimeout(() => setToast(""), 3500);
+  };
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify(
+        text.startsWith("http")
+          ? "Convite copiado. Pode mandar para a turma!"
+          : "Código copiado!",
+      );
+    } catch {
+      setToast(`Copie: ${text}`);
+    }
+  };
+  const attach = async (factory: () => Promise<Room>) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    sound.prime();
+    try {
+      if (!crypto.subtle)
+        throw new Error(
+          "Abra o jogo pelo endereço HTTPS para conectar com segurança.",
+        );
+      const created = await factory();
+      roomRef.current?.close();
+      roomRef.current = created;
+      setRoom(created);
+      setSaved(created.session);
+      setScreen(
+        localStorage.getItem(`entrelinhas.display.${created.session.code}`) ===
+          "screen" ||
+          created.session.role === "screen" ||
+          (created.session.role === "host" &&
+            created.session.playerId === null),
+      );
+      const url = new URL(location.href);
+      url.searchParams.delete("sala");
+      url.searchParams.delete("screen");
+      history.replaceState(null, "", url.href);
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Não foi possível abrir a sala.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const requestWake = async () => {
+    if (
+      document.visibilityState !== "visible" ||
+      !roomRef.current ||
+      (wakeLock.current && !wakeLock.current.released)
+    )
+      return;
+    try {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request: (type: string) => Promise<WakeLock> };
+      };
+      wakeLock.current = (await nav.wakeLock?.request("screen")) ?? null;
+    } catch {
+      /* Recurso opcional; sem bloquear a partida. */
+    }
+  };
+  useEffect(() => {
+    if (!room) return;
+    void requestWake();
+    document.addEventListener("visibilitychange", requestWake);
+    return () => {
+      document.removeEventListener("visibilitychange", requestWake);
+      void wakeLock.current?.release();
+      wakeLock.current = null;
+    };
+  }, [room]);
+  useEffect(
+    () => () => {
+      roomRef.current?.close();
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!view) return;
+    setZoom(null);
+    setBoardOpen(false);
+    setMenu(false);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [view?.phase, view?.round]);
+  useEffect(() => {
+    if (!view || ["lobby", "finished"].includes(view.phase)) return;
+    sound.chime(view.phase === "reveal");
+    if (document.visibilityState === "visible" && navigator.vibrate)
+      navigator.vibrate(
+        view.phase === "clue" && view.me?.id === view.narratorId
+          ? [70, 50, 70]
+          : 35,
+      );
+  }, [view?.phase, view?.round]);
+  useEffect(() => {
+    if (move) sound.chime();
+  }, [move?.startsAt]);
+  useEffect(() => {
+    if (
+      !move ||
+      !sound.enabled ||
+      !screen ||
+      !("speechSynthesis" in window) ||
+      !view
+    )
+      return;
+    const spoken = new SpeechSynthesisUtterance(movementText(move, view));
+    spoken.lang = "pt-BR";
+    spoken.rate = 1.05;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(spoken);
+    return () => speechSynthesis.cancel();
+  }, [move?.startsAt, sound.enabled, screen]);
+  const exit = () => {
+    roomRef.current?.close(true);
+    roomRef.current = null;
+    setRoom(null);
+    setState(initialState);
+    clearSession();
+    setSaved(null);
+    setLeaving(false);
+    setScreen(false);
+    setMenu(false);
+    setConfirmAction(null);
+  };
+  const showFinal = view?.phase === "finished";
+  const displayScreen = (value: boolean) => {
+    if (room)
+      localStorage.setItem(
+        `entrelinhas.display.${room.session.code}`,
+        value ? "screen" : "hand",
+      );
+    setScreen(value);
+  };
+  if (!room)
+    return (
+      <Home
+        initialCode={rawCode}
+        saved={saved}
+        busy={busy}
+        error={error}
+        onCreate={(name, asScreen) => {
+          void attach(() => Room.create(name, asScreen, CARD_IDS, setState));
+        }}
+        onJoin={(code, name, asScreen) => {
+          if (code.length !== 8) {
+            setError("O código da sala tem 8 caracteres.");
+            return;
+          }
+          void attach(() => Room.join(code, name, asScreen, setState));
+        }}
+        onResume={() => {
+          if (saved) void attach(() => Room.resume(saved, setState));
+        }}
+      />
+    );
+  return (
+    <main
+      className={`game-shell ${screen ? "central-screen" : ""} ${presentation ? "presentation-screen" : ""}`}
+      data-phase={view?.phase ?? "connecting"}
+      data-connected={state.connection}
+    >
+      <header className="game-header">
+        <a
+          className="brand"
+          href={location.pathname}
+          onClick={(event) => {
+            event.preventDefault();
+            setLeaving(true);
+          }}
+        >
+          <Icon name="moon" />
+          <span>
+            entrelinhas<span className="brand-star">✦</span>
+          </span>
+        </a>
+        <button
+          className="room-code"
+          onClick={() => copy(invitation(room.session.code))}
+          aria-label="Copiar convite da sala"
+        >
+          <span>SALA</span>
+          {formatCode(room.session.code)}
+          <Icon name="copy" />
+        </button>
+        <div className="header-actions">
+          {view && view.phase !== "lobby" && (
+            <button
+              className={`icon-button board-toggle ${boardOpen ? "active" : ""}`}
+              aria-label="Ver tabuleiro"
+              onClick={() => setBoardOpen(true)}
+            >
+              <Icon name="board" />
+              <span>Tabuleiro</span>
+            </button>
+          )}
+          <button
+            className="icon-button"
+            aria-label="Opções da partida"
+            onClick={() => setMenu(!menu)}
+            aria-expanded={menu}
+          >
+            <Icon name="more" />
+          </button>
+        </div>
+      </header>
+      {state.connection !== "connected" && (
+        <div className="connection-banner" role="status">
+          <span className="spinner" />
+          {state.message ||
+            (state.connection === "connecting"
+              ? "Conectando a sala…"
+              : "Reconectando. Sua partida está guardada.")}
+        </div>
+      )}
+      {state.message && state.connection === "connected" && (
+        <div className="error-banner" role="alert">
+          {state.message}
+          <button
+            className="icon-button"
+            aria-label="Fechar aviso"
+            onClick={() => room.dismissError()}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
+      {view ? (
+        <>
+          {view.phase === "lobby" ? (
+            <Lobby
+              view={view}
+              send={send}
+              copy={copy}
+              online={state.connection === "connected"}
+            />
+          ) : showFinal ? (
+            <Podium view={view} send={send} now={now} />
+          ) : presentation ? (
+            <section className="reveal-layout">
+              <div className="reveal-heading">
+                <span className="eyebrow">
+                  RODADA {String(view.round).padStart(2, "0")} · A REVELAÇÃO
+                </span>
+                <h1>
+                  {now < (view.result?.spotlightUntil ?? 0)
+                    ? "Toda pista tem uma história."
+                    : "Cada ideia leva mais longe."}
+                </h1>
+              </div>
+              <Board
+                view={view}
+                now={now}
+                presentation
+                onCard={presentationDone ? setZoom : undefined}
+              />
+              <ScoreStrip view={view} now={now} presentation />
+              {presentationDone && (
+                <div className="reveal-finish">
+                  {view.result?.winners.length ? (
+                    <button
+                      className="button primary"
+                      disabled={
+                        (!view.me && !view.isOwner) ||
+                        state.pending ||
+                        state.connection !== "connected"
+                      }
+                      onClick={() => send({ type: "next" })}
+                    >
+                      <Icon name="crown" />
+                      Ver quem imaginou mais longe
+                    </button>
+                  ) : (
+                    <button
+                      className="button primary"
+                      disabled={
+                        (!view.me && !view.isOwner) ||
+                        state.pending ||
+                        state.connection !== "connected"
+                      }
+                      onClick={() => send({ type: "next" })}
+                    >
+                      Próxima história
+                    </button>
+                  )}
+                  <button
+                    className="text-button"
+                    onClick={() => setBoardOpen(true)}
+                  >
+                    Conferir votos e pontos
+                  </button>
+                </div>
+              )}
+            </section>
+          ) : screen || !view.me ? (
+            <section className="central-layout">
+              <div className="central-heading">
+                <span className="eyebrow">
+                  RODADA {String(view.round).padStart(2, "0")} ·{" "}
+                  {view.phase === "clue"
+                    ? "NOVA PISTA"
+                    : view.phase === "submit"
+                      ? "ESCOLHENDO AS CARTAS"
+                      : "VOTOS SECRETOS"}
+                </span>
+                <h1>
+                  {view.phase === "clue"
+                    ? `${view.players.find((p) => p.id === view.narratorId)?.name} está imaginando…`
+                    : `“${view.clue}”`}
+                </h1>
+                <p>
+                  {view.phase === "clue"
+                    ? "Uma nova história já vai começar."
+                    : view.phase === "submit"
+                      ? `${view.players.filter((p) => p.submitted).length} de ${view.players.length} cartas enviadas`
+                      : `${view.players.filter((p) => p.voted).length} de ${view.players.length - 1} votos guardados`}
+                </p>
+              </div>
+              <Board view={view} now={now} onCard={setZoom} />
+              <ScoreStrip view={view} now={now} presentation={false} />
+              {view.me && (
+                <button
+                  className="button secondary return-hand"
+                  onClick={() => setScreen(false)}
+                >
+                  <Icon name="cards" />
+                  Voltar à minha mão
+                </button>
+              )}
+            </section>
+          ) : (
+            <Play
+              view={view}
+              send={send}
+              zoom={setZoom}
+              pending={state.pending}
+              blocked={state.connection !== "connected"}
+            />
+          )}
+          {view.phase !== "lobby" && !presentation && !showFinal && !screen && (
+            <footer className="play-footer">
+              <span>
+                <i
+                  style={{
+                    background:
+                      COLORS[
+                        view.players.find((p) => p.id === view.me?.id)?.color ??
+                          0
+                      ].hex,
+                  }}
+                />
+                {view.players.find((p) => p.id === view.me?.id)?.name ??
+                  "Acompanhando"}
+              </span>
+              <span>
+                {view.round ? `Rodada ${view.round}` : ""}
+                <span className="footer-dot">·</span>Até {view.target} casas
+              </span>
+              <button onClick={() => setRules(true)} aria-label="Como jogar">
+                <Icon name="help" />
+              </button>
+            </footer>
+          )}
+        </>
+      ) : (
+        <section className="connecting-screen">
+          <div className="connecting-cards">
+            <Card back />
+            <Card back />
+          </div>
+          <h1>Encontrando sua turma…</h1>
+          <p>{state.message || "Só um instante para abrir a sala."}</p>
+          <button className="button secondary" onClick={exit}>
+            Voltar ao início
+          </button>
+        </section>
+      )}
+      {menu && (
+        <Modal title="No seu ritmo" onClose={() => setMenu(false)}>
+          <div className="options-list">
+            {view?.me && (
+              <button
+                onClick={() => {
+                  displayScreen(!screen);
+                  setMenu(false);
+                }}
+              >
+                <Icon name={screen ? "cards" : "board"} />
+                <span>
+                  <b>
+                    {screen ? "Voltar à minha mão" : "Usar como tela central"}
+                  </b>
+                  <small>
+                    {screen
+                      ? "Acompanhe suas cartas neste aparelho."
+                      : "Mostra o tabuleiro e oculta sua mão."}
+                  </small>
+                </span>
+              </button>
+            )}
+            <button onClick={sound.toggle}>
+              <Icon name={sound.enabled ? "volume" : "mute"} />
+              <span>
+                <b>{sound.enabled ? "Som ligado" : "Som desligado"}</b>
+                <small>
+                  Toques suaves
+                  {screen
+                    ? " e leitura dos movimentos."
+                    : " ao mudar de etapa."}
+                </small>
+              </span>
+              <span
+                className={`switch-indicator ${sound.enabled ? "on" : ""}`}
+              />
+            </button>
+            <button onClick={() => copy(invitation(room.session.code))}>
+              <Icon name="copy" />
+              <span>
+                <b>Convidar a turma</b>
+                <small>Copiar o link desta sala.</small>
+              </span>
+            </button>
+            <button onClick={() => copy(invitation(room.session.code, true))}>
+              <Icon name="expand" />
+              <span>
+                <b>Link para uma TV</b>
+                <small>
+                  Abra neste outro aparelho para acompanhar sem jogar.
+                </small>
+              </span>
+            </button>
+            <button
+              onClick={() => {
+                setRules(true);
+                setMenu(false);
+              }}
+            >
+              <Icon name="help" />
+              <span>
+                <b>Como jogar</b>
+                <small>Relembre as pistas, os votos e os pontos.</small>
+              </span>
+            </button>
+            {view?.isOwner &&
+              !["lobby", "reveal", "finished"].includes(view.phase) && (
+                <>
+                  {view.players
+                    .filter((p) => !p.connected)
+                    .map((p) => (
+                      <button
+                        key={p.id}
+                        onClick={() => {
+                          setConfirmAction({ type: "assist", playerId: p.id });
+                          setMenu(false);
+                        }}
+                      >
+                        <Icon name="users" />
+                        <span>
+                          <b>Ajudar {p.name}</b>
+                          <small>
+                            Faz uma escolha aleatória para quem está
+                            desconectado.
+                          </small>
+                        </span>
+                      </button>
+                    ))}
+                  <button
+                    onClick={() => {
+                      setConfirmAction({ type: "skip-round" });
+                      setMenu(false);
+                    }}
+                  >
+                    <Icon name="cards" />
+                    <span>
+                      <b>Pular esta rodada</b>
+                      <small>Sem pontos. A próxima pessoa dá a pista.</small>
+                    </span>
+                  </button>
+                </>
+              )}
+            <button
+              onClick={() => {
+                setLeaving(true);
+                setMenu(false);
+              }}
+            >
+              <Icon name="leave" />
+              <span>
+                <b>Sair da sala</b>
+                <small>
+                  {view?.isOwner
+                    ? "A turma ficará esperando você retomar neste aparelho."
+                    : "Seu lugar pode ser retomado neste aparelho."}
+                </small>
+              </span>
+            </button>
+          </div>
+          <p className="network-note">
+            Sala {formatCode(room.session.code)} ·{" "}
+            {state.relays.connected ? "Conectada" : "Conectando"}
+            {provisionalDeck ? " · Baralho de ensaio" : ""}
+          </p>
+        </Modal>
+      )}
+      {rules && (
+        <Modal title="Uma pista para começar" onClose={() => setRules(false)}>
+          <Rules />
+        </Modal>
+      )}
+      {zoom !== null && (
+        <Modal title="Olhe de perto" onClose={() => setZoom(null)}>
+          <div className="zoomed-card">
+            <Card cardId={zoom} />
+          </div>
+          <p className="zoom-caption">Cada detalhe pode contar uma história.</p>
+        </Modal>
+      )}
+      {boardOpen && view && (
+        <Modal
+          title="A história até aqui"
+          wide
+          onClose={() => setBoardOpen(false)}
+        >
+          <Board
+            view={view}
+            now={now}
+            presentation={presentation}
+            onCard={
+              presentationDone || !presentation
+                ? (id) => {
+                    setBoardOpen(false);
+                    setZoom(id);
+                  }
+                : undefined
+            }
+          />
+          <ScoreStrip view={view} now={now} presentation={presentation} />
+          {view.result && (
+            <div className="round-details">
+              <h3>Pontos desta rodada</h3>
+              {view.result.awards.map((a, i) => (
+                <p key={i}>
+                  <span>
+                    {view.players.find((p) => p.id === a.playerId)?.name}
+                  </span>
+                  <b>+{a.points}</b>
+                  <small>
+                    {a.reason === "clue"
+                      ? "pista na medida"
+                      : a.reason === "guess"
+                        ? "acertou a carta"
+                        : a.reason === "decoy"
+                          ? "votos na própria carta"
+                          : view.result?.outcome === "all"
+                            ? "todos acertaram"
+                            : "ninguém acertou"}
+                  </small>
+                </p>
+              ))}
+            </div>
+          )}
+        </Modal>
+      )}
+      {leaving && (
+        <Modal title="Sair desta história?" onClose={() => setLeaving(false)}>
+          <p>
+            {view?.isOwner
+              ? "A sala depende deste aparelho. A turma vai esperar até você retomar o jogo aqui."
+              : "Suas cartas e seus pontos continuam na sala. Você pode retomar seu lugar neste aparelho."}
+          </p>
+          <div className="modal-actions">
+            <button
+              className="button secondary"
+              onClick={() => setLeaving(false)}
+            >
+              Ficar na partida
+            </button>
+            <button
+              className="button danger"
+              onClick={() => {
+                roomRef.current?.close();
+                roomRef.current = null;
+                setRoom(null);
+                setState(initialState);
+                setSaved(readSession());
+                setLeaving(false);
+                setMenu(false);
+              }}
+            >
+              Sair e guardar lugar
+            </button>
+          </div>
+        </Modal>
+      )}
+      {confirmAction && (
+        <Modal
+          title={
+            confirmAction.type === "assist"
+              ? "Fazer uma escolha aleatória?"
+              : "Pular esta rodada?"
+          }
+          onClose={() => setConfirmAction(null)}
+        >
+          <p>
+            {confirmAction.type === "assist"
+              ? "O jogo vai escolher uma carta ou voto ao acaso para a pessoa desconectada. Ela poderá retomar depois."
+              : "As cartas já enviadas vão para o descarte, ninguém pontua e a vez passa para a próxima pessoa."}
+          </p>
+          <div className="modal-actions">
+            <button
+              className="button secondary"
+              onClick={() => setConfirmAction(null)}
+            >
+              Cancelar
+            </button>
+            <button
+              className="button primary"
+              onClick={() => {
+                send(confirmAction);
+                setConfirmAction(null);
+              }}
+            >
+              Confirmar
+            </button>
+          </div>
+        </Modal>
+      )}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </main>
+  );
+}

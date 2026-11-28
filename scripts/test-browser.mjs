@@ -1,0 +1,550 @@
+import { chromium, expect } from "@playwright/test";
+import { Aedes } from "aedes";
+import { WebSocketServer, createWebSocketStream } from "ws";
+import { createServer } from "node:http";
+import { readFile, mkdir, writeFile, access } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+process.chdir(path.resolve(fileURLToPath(new URL("..", import.meta.url))));
+await mkdir(".test-out", { recursive: true });
+const results = {
+  scenarios: [],
+  errors: [],
+  network: { webrtcDisabled: true, plaintextLeaks: 0 },
+  screens: [],
+};
+const servers = [],
+  brokers = [],
+  websockets = [],
+  contexts = [];
+let browser;
+const listen = (server) =>
+  new Promise((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve(server.address().port)),
+  );
+const broker = async () => {
+  const aedes = await Aedes.createBroker({ heartbeatInterval: 60000 });
+  brokers.push(aedes);
+  const http = createServer();
+  servers.push(http);
+  const wss = new WebSocketServer({ server: http, path: "/mqtt" });
+  websockets.push(wss);
+  wss.on("connection", (ws) => aedes.handle(createWebSocketStream(ws)));
+  aedes.on("publish", (packet) => {
+    if (!packet.topic.startsWith("entrelinhas/")) return;
+    const raw = packet.payload.toString();
+    if (
+      raw.includes("Pessoa ") ||
+      raw.includes("Era uma vez") ||
+      raw.includes('"hand"') ||
+      raw.includes('"vote"')
+    )
+      results.network.plaintextLeaks++;
+  });
+  const port = await listen(http);
+  return `ws://127.0.0.1:${port}/mqtt`;
+};
+const screenshot = async (page, name) => {
+  await page.screenshot({ path: `.test-out/${name}.png`, fullPage: true });
+  results.screens.push(name);
+};
+const noOverflow = async (page, label) => {
+  const dims = await page.evaluate(() => ({
+    width: innerWidth,
+    body: document.documentElement.scrollWidth,
+    offenders: [...document.querySelectorAll("*")]
+      .filter(
+        (el) =>
+          el.getBoundingClientRect().right > innerWidth + 1 &&
+          getComputedStyle(el).position === "absolute",
+      )
+      .slice(0, 6)
+      .map((el) => el.className),
+  }));
+  if (dims.body > dims.width + 1)
+    console.log("Excesso horizontal:", label, dims);
+  expect(
+    dims.body,
+    `${label}: sem transbordamento horizontal`,
+  ).toBeLessThanOrEqual(dims.width + 1);
+};
+const centralFits = async (page, label) => {
+  for (const viewport of [
+    { width: 1920, height: 1080 },
+    { width: 1280, height: 720 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
+    await noOverflow(page, label);
+    const height = await page.evaluate(() => ({
+      page: document.documentElement.scrollHeight,
+      screen: innerHeight,
+    }));
+    expect(
+      height.page,
+      `${label} ${viewport.width}: TV inteira sem rolagem`,
+    ).toBeLessThanOrEqual(height.screen + 1);
+  }
+  await page.setViewportSize({ width: 1920, height: 1080 });
+};
+try {
+  const live = process.env.E2E_LIVE === "1";
+  const relays = live ? [] : await Promise.all([broker(), broker()]);
+  const staticServer = createServer(async (req, res) => {
+    let requested = decodeURIComponent(
+      new URL(req.url, "http://localhost").pathname,
+    ).replace(/^\/entrelinhas\//, "/");
+    if (requested === "/" || requested.endsWith("/")) requested += "index.html";
+    const file = path.resolve("dist", "." + requested);
+    if (!file.startsWith(path.resolve("dist") + path.sep)) {
+      res.writeHead(403).end();
+      return;
+    }
+    try {
+      const data = await readFile(file);
+      const ext = path.extname(file);
+      res.setHeader(
+        "Content-Type",
+        {
+          ".html": "text/html; charset=utf-8",
+          ".js": "application/javascript",
+          ".css": "text/css",
+          ".json": "application/json",
+          ".svg": "image/svg+xml",
+          ".webp": "image/webp",
+          ".png": "image/png",
+          ".woff2": "font/woff2",
+          ".woff": "font/woff",
+        }[ext] ?? "application/octet-stream",
+      );
+      res.writeHead(200).end(data);
+    } catch {
+      res.writeHead(404).end("Not found");
+    }
+  });
+  servers.push(staticServer);
+  const port = await listen(staticServer);
+  const local = process.env.BASE_URL ?? `http://127.0.0.1:${port}/entrelinhas/`;
+  const url = (code = "", screen = false) =>
+    `${local}?${live ? "" : `relay=${encodeURIComponent(relays.join(","))}&`}${code ? `sala=${code}` : ""}${screen ? "&screen=1" : ""}`;
+  const existing =
+    "/home/rp/.cache/ms-playwright/chromium-1194/chrome-linux/chrome";
+  const executablePath =
+    process.env.CHROMIUM_PATH || (existsSync(existing) ? existing : undefined);
+  const localLibs = "/home/rp/.cache/chrome-libs/root/usr/lib/x86_64-linux-gnu";
+  const env = { ...process.env };
+  if (existsSync(localLibs)) {
+    env.LD_LIBRARY_PATH = [localLibs, env.LD_LIBRARY_PATH]
+      .filter(Boolean)
+      .join(":");
+    env.FONTCONFIG_FILE = "/home/rp/.cache/chrome-libs/fc/fonts.conf";
+  }
+  browser = await chromium.launch({
+    executablePath,
+    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    env,
+  });
+  const page = async (width = 390, height = 844) => {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      deviceScaleFactor: 1,
+    });
+    contexts.push(context);
+    await context.addInitScript(() => {
+      Object.defineProperty(window, "RTCPeerConnection", {
+        value: undefined,
+        configurable: true,
+      });
+    });
+    const p = await context.newPage();
+    p.on("pageerror", (error) => results.errors.push(error.message));
+    return p;
+  };
+  const visual = await page(1440, 1000);
+  await visual.goto(url());
+  await expect(
+    visual.getByRole("heading", { name: /Uma pista/ }),
+  ).toBeVisible();
+  await screenshot(visual, "home-desktop");
+  await noOverflow(visual, "home desktop");
+  await visual.setViewportSize({ width: 390, height: 844 });
+  await screenshot(visual, "home-mobile");
+  await noOverflow(visual, "home mobile");
+  await visual.setViewportSize({ width: 320, height: 740 });
+  await noOverflow(visual, "home 320");
+  await visual.context().close();
+  for (const count of process.env.E2E_PLAYERS
+    ? process.env.E2E_PLAYERS.split(",").map(Number)
+    : process.env.E2E_QUICK
+      ? [3]
+      : [3, 10]) {
+    console.log(
+      `Cenário ${count}: criando sala e pareando aparelhos sem WebRTC.`,
+    );
+    const host = await page(390, 844);
+    await host.goto(url());
+    await host.getByLabel("Seu nome").fill("Pessoa 1");
+    await host.getByRole("button", { name: "Criar sala e convidar" }).click();
+    await expect(host.locator(".game-shell")).toHaveAttribute(
+      "data-connected",
+      "connected",
+      { timeout: 15000 },
+    );
+    const code = await host.evaluate(
+      () => JSON.parse(localStorage.getItem("entrelinhas.session.v1")).code,
+    );
+    const phones = [host];
+    for (let i = 1; i < count; i++) {
+      const p = await page(i % 2 ? 360 : 390, i % 2 ? 740 : 844);
+      phones.push(p);
+      await p.goto(url(code));
+      await p.getByLabel("Seu nome").fill(`Pessoa ${i + 1}`);
+      await p
+        .getByRole("button", { name: "Entrar na sala", exact: true })
+        .click();
+      await expect(p.locator(".game-shell")).toHaveAttribute(
+        "data-connected",
+        "connected",
+        { timeout: 20000 },
+      );
+    }
+    await expect(host.getByTestId("lobby-player")).toHaveCount(count);
+    await noOverflow(host, `lobby ${count}`);
+    await screenshot(host, `lobby-${count}`);
+    let central;
+    if (count === 10 || process.env.E2E_CENTRAL === "1") {
+      central = await page(1920, 1080);
+      await central.goto(url(code, true));
+      await central
+        .getByRole("button", { name: "Entrar na sala", exact: true })
+        .click();
+      await expect(central.locator(".game-shell")).toHaveAttribute(
+        "data-connected",
+        "connected",
+        { timeout: 15000 },
+      );
+      await expect(host.getByTestId("lobby-player")).toHaveCount(count);
+    }
+    const states = () =>
+      host.evaluate(
+        (code) =>
+          JSON.parse(localStorage.getItem(`entrelinhas.host.v1.${code}`)).state,
+        code,
+      );
+    const identities = async () => {
+      const map = new Map();
+      for (const p of phones) {
+        const id = await p.evaluate(
+          () =>
+            JSON.parse(localStorage.getItem("entrelinhas.session.v1")).playerId,
+        );
+        map.set(id, p);
+      }
+      return map;
+    };
+    const byId = await identities();
+    const all = central ? [...phones, central] : phones;
+    await host.getByRole("button", { name: "Começar a partida" }).click();
+    const rounds = process.env.E2E_ROUNDS
+      ? Number(process.env.E2E_ROUNDS)
+      : process.env.E2E_QUICK
+        ? 2
+        : count === 10
+          ? 25
+          : 2;
+    const toFinish = count === 10 && !process.env.E2E_ROUNDS;
+    let actualRounds = 0,
+      reconnected = false,
+      hostRestored = false,
+      finished = false;
+    for (let turn = 0; turn < rounds; turn++) {
+      console.log(`Cenário ${count}: rodada ${turn + 1}.`);
+      let state = await states();
+      expect(state.phase).toBe("clue");
+      actualRounds++;
+      const storyteller = state.players[state.narratorIndex];
+      const narrator = byId.get(storyteller.id);
+      await expect(narrator.locator(".hand-screen")).toBeVisible();
+      await narrator.getByLabel("Sua pista").fill(`Era uma vez ${turn + 1}`);
+      if (turn === 0) {
+        await narrator
+          .getByRole("button", { name: "Próxima carta", exact: true })
+          .click();
+        await expect(
+          narrator.locator(".carousel-dots button[aria-current=true]"),
+        ).toHaveAttribute("aria-label", "Ir à carta 2");
+        await narrator
+          .getByRole("button", { name: "Carta anterior", exact: true })
+          .click();
+        await narrator.locator(".carousel-item.is-active .card-touch").click();
+        await expect(
+          narrator.getByRole("dialog", { name: "Olhe de perto" }),
+        ).toBeVisible();
+        await narrator
+          .getByRole("button", { name: "Fechar", exact: true })
+          .click();
+        await screenshot(narrator, `narrador-${count}`);
+        // Gesto real: arrastar para cima envia a carta com a pista, sem chamar o motor por fora.
+        const box = await narrator
+          .locator(".carousel-item.is-active .card-touch")
+          .boundingBox();
+        await narrator.mouse.move(
+          box.x + box.width / 2,
+          box.y + box.height * 0.7,
+        );
+        await narrator.mouse.down();
+        await narrator.mouse.move(
+          box.x + box.width / 2,
+          box.y + box.height * 0.7 - 145,
+          { steps: 8 },
+        );
+        await narrator.mouse.up();
+      } else
+        await narrator
+          .getByRole("button", { name: "Enviar carta e pista", exact: true })
+          .click();
+      await expect(host.locator(".game-shell")).toHaveAttribute(
+        "data-phase",
+        "submit",
+      );
+      for (const participant of state.players.filter(
+        (p) => p.id !== storyteller.id,
+      )) {
+        const p = byId.get(participant.id);
+        await expect(p.locator(".hand-screen")).toBeVisible();
+        if (count === 3) {
+          await p
+            .getByRole("button", { name: "Escolher esta carta", exact: true })
+            .click();
+          await p
+            .getByRole("button", { name: "Próxima carta", exact: true })
+            .click();
+          await expect(
+            p.getByRole("button", { name: "Escolher esta carta", exact: true }),
+          ).toBeVisible();
+          await p
+            .getByRole("button", { name: "Escolher esta carta", exact: true })
+            .click();
+        } else
+          await p
+            .getByRole("button", { name: "Enviar esta carta", exact: true })
+            .click();
+      }
+      await expect(host.locator(".game-shell")).toHaveAttribute(
+        "data-phase",
+        "vote",
+      );
+      state = await states();
+      const correct = state.table.find(
+        (c) => c.ownerId === storyteller.id,
+      ).slot;
+      expect(state.table).toHaveLength(count === 3 ? 5 : count);
+      if (turn === 0) {
+        const participant = byId.get(
+          state.players.find((p) => p.id !== storyteller.id).id,
+        );
+        await participant
+          .getByRole("button", { name: "Ver tabuleiro", exact: true })
+          .click();
+        await expect(
+          participant.getByRole("dialog", { name: "A história até aqui" }),
+        ).toBeVisible();
+        await expect(participant.locator(".table-owner")).toHaveCount(0);
+        await screenshot(participant, `vista-superior-${count}`);
+        await participant
+          .getByRole("button", { name: "Fechar", exact: true })
+          .click();
+        if (central) {
+          await screenshot(central, "central-votacao-10");
+          await centralFits(central, "central votação");
+        }
+      }
+      for (const [i, participant] of state.players
+        .filter((p) => p.id !== storyteller.id)
+        .entries()) {
+        const p = byId.get(participant.id);
+        const slot =
+          count === 10 && turn === 0 && i > 1
+            ? state.table.find(
+                (c) =>
+                  c.ownerId !== storyteller.id && c.ownerId !== participant.id,
+              ).slot
+            : correct;
+        await expect(p.locator(".vote-screen")).toBeVisible();
+        await p
+          .getByRole("button", { name: `Ir à carta ${slot}`, exact: true })
+          .click();
+        const vote = p.getByRole("button", {
+          name: `Votar na carta ${slot}`,
+          exact: true,
+        });
+        await expect(vote).toBeVisible();
+        await vote.click();
+        if (i === 0) {
+          await expect(
+            p.getByRole("heading", { name: "Seu voto está guardado." }),
+          ).toBeVisible();
+          const still = await states();
+          expect(still.result).toBeNull();
+        }
+      }
+      await expect(host.locator(".game-shell")).toHaveAttribute(
+        "data-phase",
+        "reveal",
+      );
+      state = await states();
+      for (const p of all) {
+        await expect(p.locator(".game-shell")).toHaveAttribute(
+          "data-phase",
+          "reveal",
+        );
+        await expect(p.locator(".hand-screen")).toHaveCount(0);
+      }
+      if (turn === 0) {
+        await expect(host.locator(".spotlight-card")).toBeVisible({
+          timeout: 5000,
+        });
+        await screenshot(host, `revelacao-${count}`);
+        await noOverflow(host, `revelação ${count}`);
+        if (central) await screenshot(central, "central-revelacao-10");
+      }
+      const next = host.getByRole("button", {
+        name: state.result.winners.length
+          ? "Ver quem imaginou mais longe"
+          : "Próxima história",
+        exact: true,
+      });
+      await expect(next).toBeVisible({ timeout: 40000 });
+      for (const p of state.players) {
+        expect(
+          await host
+            .locator(`.board-pawn[data-player-id="${p.id}"]`)
+            .getAttribute("data-score"),
+        ).toBe(String(p.score));
+      }
+      if (turn === 0 && count === 10) {
+        await centralFits(central, "central resultado");
+        await screenshot(central, "central-pontos-10");
+      }
+      await next.click();
+      if (state.result.winners.length) {
+        await expect(host.locator(".podium-screen")).toBeVisible();
+        await screenshot(host, "podio-10");
+        await screenshot(central, "podio-central-10");
+        await centralFits(central, "central pódio");
+        finished = true;
+        break;
+      }
+      if (turn === 0) {
+        const phone = phones[1];
+        const before = await phone.evaluate(
+          () =>
+            JSON.parse(localStorage.getItem("entrelinhas.session.v1")).playerId,
+        );
+        await phone.reload();
+        await phone
+          .getByRole("button", { name: /Sua história continua/ })
+          .click();
+        await expect(phone.locator(".game-shell")).toHaveAttribute(
+          "data-connected",
+          "connected",
+          { timeout: 15000 },
+        );
+        expect(
+          await phone.evaluate(
+            () =>
+              JSON.parse(localStorage.getItem("entrelinhas.session.v1"))
+                .playerId,
+          ),
+        ).toBe(before);
+        expect((await states()).players).toHaveLength(count);
+        reconnected = true;
+        await host.reload();
+        await host
+          .getByRole("button", { name: /Sua história continua/ })
+          .click();
+        await expect(host.locator(".game-shell")).toHaveAttribute(
+          "data-connected",
+          "connected",
+          { timeout: 15000 },
+        );
+        for (const p of all)
+          await expect(p.locator(".game-shell")).toHaveAttribute(
+            "data-connected",
+            "connected",
+            { timeout: 20000 },
+          );
+        hostRestored = true;
+        expect((await states()).players).toHaveLength(count);
+        if (count === 10 && !live) {
+          // Derruba completamente um caminho. A rodada seguinte precisa usar só o outro.
+          websockets[0].clients.forEach((ws) => ws.terminate());
+          await new Promise((resolve) => websockets[0].close(resolve));
+          results.network.primaryRelayDisconnected = true;
+          for (const p of all)
+            await expect(p.locator(".game-shell")).toHaveAttribute(
+              "data-connected",
+              "connected",
+              { timeout: 15000 },
+            );
+          console.log("Relay primário desligado; continuando pelo secundário.");
+        }
+      }
+    }
+    if (toFinish) {
+      expect(finished).toBe(true);
+      await host
+        .getByRole("button", { name: "Mais uma história?", exact: true })
+        .click();
+      await expect(host.getByTestId("lobby-player")).toHaveCount(10);
+      expect((await states()).players.every((p) => p.score === 0)).toBe(true);
+    }
+    results.scenarios.push({
+      players: count,
+      central: !!central,
+      rounds: actualRounds,
+      reconnected,
+      hostRestored,
+      finished,
+    });
+    console.log(
+      `Cenário ${count}: ${actualRounds} rodadas; reconexão ${reconnected}; organizador restaurado ${hostRestored}; final ${finished}.`,
+    );
+    for (const p of all) await p.context().close();
+  }
+  expect(results.network.plaintextLeaks).toBe(0);
+  expect(results.errors).toEqual([]);
+  console.log(
+    "Navegador: testes passaram; zero erros JS e zero mãos/votos em texto aberto no relay.",
+  );
+} catch (error) {
+  results.failure = error.message;
+  console.error(error.stack);
+  if (browser)
+    for (const [i, context] of browser.contexts().entries()) {
+      const p = context.pages()[0];
+      if (p)
+        try {
+          await screenshot(p, `falha-${i}`);
+        } catch {}
+    }
+  process.exitCode = 1;
+} finally {
+  await writeFile(
+    ".test-out/resultados.json",
+    JSON.stringify(results, null, 2) + "\n",
+  );
+  if (browser) await browser.close();
+  websockets.forEach((wss) => wss.clients.forEach((ws) => ws.terminate()));
+  for (const aedes of brokers)
+    await new Promise((resolve) => aedes.close(resolve));
+  for (const server of servers)
+    await new Promise((resolve) => server.close(resolve));
+}

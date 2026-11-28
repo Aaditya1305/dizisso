@@ -1,0 +1,300 @@
+.playing-card {
+  width: 100%;
+  aspect-ratio: 2/3;
+  border: 5px solid #f2dfb7;
+  border-radius: 13px;
+  overflow: hidden;
+  background: #22444d;
+  position: relative;
+  isolation: isolate;
+  box-shadow: 0 8px 22px #051b2940;
+}
+.playing-card img,
+.dream-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+.card-back {
+  background: #214c4c;
+  border: 5px solid #ecd5b2;
+  display: grid;
+  place-items: center;
+  color: #efc88d;
+}
+.card-back:before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border: 1px solid #d8b58280;
+  border-radius: 8px;
+  background: repeating-linear-gradient(
+    45deg,
+    transparent 0,
+    transparent 15px,
+    #d8b58212 16px,
+    #d8b58212 17px
+  );
+}
+.card-back > span {
+  font-family: var(--serif);
+  font-size: clamp(50px, 8vw, 90px);
+  font-style: italic;
+  line-height: 1;
+  z-index: 1;
+}
+.back-orbit {
+  position: absolute;
+  width: 75%;
+  height: 50%;
+  border: 1px solid #d8b58270;
+  border-radius: 50%;
+  transform: rotate(-30deg);
+}
+.card-back i {
+  width: 11px;
+  height: 11px;
+  background: #e7c78e;
+  position: absolute;
+  top: 20%;
+  left: 48%;
+  clip-path: polygon(
+    50% 0,
+    60% 38%,
+    100% 50%,
+    62% 60%,
+    50% 100%,
+    40% 63%,
+    0 50%,
+    38% 40%
+  );
+}
+.card-back i:last-child {
+  top: auto;
+  bottom: 20%;
+}
+.carousel-section {
+  --card-height: clamp(250px, 38dvh, 350px);
+  --card-width: calc(var(--card-height) * 2/3);
+  width: 100%;
+  margin: 20px auto 0;
+  max-width: 800px;
+}
+.carousel {
+  display: flex;
+  gap: 22px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  padding: 26px calc(50% - var(--card-width) / 2) 16px;
+  position: relative;
+  align-items: center;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scroll-padding: 0 calc(50% - var(--card-width) / 2);
+}
+.carousel::-webkit-scrollbar {
+  display: none;
+}
+.carousel-item {
+  flex: 0 0 var(--card-width);
+  scroll-snap-align: center;
+  position: relative;
+  transition:
+    transform 0.25s ease,
+    opacity 0.25s;
+  opacity: 0.53;
+  scale: 0.9;
+  touch-action: pan-x;
+  user-select: none;
+}
+.carousel-item.is-active {
+  opacity: 1;
+  scale: 1;
+}
+.carousel-item.is-selected .playing-card {
+  border-color: var(--mint);
+  box-shadow:
+    0 0 0 3px #7cb9a347,
+    0 10px 30px #06212d70;
+}
+.carousel-item:nth-child(odd):not(.is-active) {
+  rotate: -3deg;
+}
+.carousel-item:nth-child(even):not(.is-active) {
+  rotate: 3deg;
+}
+.card-touch {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  position: relative;
+  touch-action: pan-x;
+}
+.card-zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 32px;
+  height: 32px;
+  background: #0e2b387d;
+  border: 1px solid #eddfba35;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #f9e8cc;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.card-zoom svg {
+  width: 16px;
+}
+.is-active .card-zoom {
+  opacity: 1;
+}
+.card-number {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  top: -18px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: #f2dfb7;
+  color: #17373c;
+  width: 39px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 18px;
+  border: 3px solid #17373c;
+  box-shadow: 0 4px 9px #071a2650;
+}
+.own-card,
+.selected-card {
+  position: absolute;
+  bottom: 15px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  font-weight: 600;
+  background: #172e3ce8;
+  border: 1px solid #d1bda550;
+  padding: 5px 12px;
+  border-radius: 20px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.selected-card {
+  background: #a6d8ba;
+  color: #133338;
+  border: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.selected-card svg {
+  width: 14px;
+  height: 14px;
+}
+.carousel-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 18px;
+  margin-top: 1px;
+}
+.carousel-arrow {
+  border-color: #a8c4af30;
+  width: 39px;
+  height: 39px;
+}
+.carousel-arrow svg {
+  width: 20px;
+}
+.carousel-dots {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.carousel-dots button {
+  width: 17px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  position: relative;
+}
+.carousel-dots button:after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  background: #adc4b865;
+  border-radius: 50%;
+  transition:
+    background 0.2s,
+    scale 0.2s;
+}
+.carousel-dots button.active:after {
+  background: var(--gold);
+  scale: 1.3;
+}
+.zoomed-card {
+  width: min(100%, 330px);
+  margin: auto;
+}
+.zoom-caption {
+  font-size: 13px;
+  text-align: center;
+  margin-top: 16px !important;
+  color: var(--muted);
+}
+@media (min-width: 1000px) {
+  .carousel-section {
+    --card-height: clamp(270px, 35dvh, 370px);
+  }
+  .carousel {
+    gap: 36px;
+  }
+}
+@media (max-width: 600px) {
+  .carousel-section {
+    --card-height: clamp(230px, 37dvh, 320px);
+    margin-top: 7px;
+  }
+  .carousel {
+    gap: 15px;
+    padding-top: 23px;
+    padding-bottom: 11px;
+  }
+  .playing-card {
+    border-width: 4px;
+    border-radius: 11px;
+  }
+  .card-number {
+    width: 34px;
+    height: 34px;
+    top: -15px;
+    font-size: 16px;
+  }
+  .carousel-controls {
+    gap: 11px;
+  }
+  .carousel-arrow {
+    width: 38px;
+    height: 38px;
+  }
+  .carousel-item {
+    scale: 0.89;
+  }
+  .carousel-item.is-active {
+    scale: 1;
+  }
+}

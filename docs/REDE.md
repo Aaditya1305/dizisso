@@ -1,0 +1,36 @@
+# Rede e recuperação
+
+## Decisão para o problema do Pedravale
+
+Foi lida a anotação R1 em `/home/rp/projetos/o-rio-silencioso/docs/dev/analises/playtest-1.md`. Ela registra PeerJS com STUN/TURN público, tentativas destruídas após 12 segundos e problemas possíveis de ICE, isolamento Wi-Fi ou relay. Não há diagnóstico conclusivo da rede física daquele encontro. O projeto antigo foi preservado.
+
+Entrelinhas usa **MQTT por WebSocket TLS**, com tráfego de saída para dois serviços. Os aparelhos não precisam se alcançar pela rede local, não negociam ICE e não usam WebRTC. Isso retira do caminho a classe de falhas de conexão direta/NAT relatada. Os testes de navegador desativam `RTCPeerConnection` expressamente.
+
+Relays padrão:
+
+- `wss://broker.emqx.io:8084/mqtt`
+- `wss://test.mosquitto.org:8081/mqtt`
+
+Os dois recebem os mesmos pacotes autenticados; IDs removem duplicatas. Se um cair, o outro continua. Não se usa HiveMQ público: os termos daquele broker limitam sua finalidade a testes de conexão e não autorizam uma aplicação dependente dele.
+
+EMQX/Mosquitto são serviços públicos compartilhados, sem SLA, conta dedicada ou garantia de disponibilidade. Servem a esta entrega pessoal sem cadastro ou infraestrutura nova. A rede ainda precisa permitir HTTPS e os dois endereços WSS acima; firewall que bloqueie todas essas saídas impedirá a sala. Um broker próprio em WSS/443 pode ser configurado por `VITE_RELAY_URLS` sem alterar motor ou interface. Não foram abertos serviços permanentes para o jogo neste servidor.
+
+Referências dos endpoints: [EMQX](https://www.emqx.com/en/mqtt/public-mqtt5-broker), [Mosquitto](https://test.mosquitto.org/). Nenhuma garantia de disponibilidade é presumida.
+
+## Privacidade do jogo
+
+TLS protege o transporte. Além disso, anúncios e negociação são autenticados/criptografados com AES-GCM, derivado do código de sala via PBKDF2. Cada aparelho negocia uma chave ECDH P-256 com o organizador; HKDF gera o canal AES-GCM individual. Mãos, votos e tokens de retomada só trafegam nesse canal privado. Um participante passivo que conheça o código da sala não tem a chave dos outros canais.
+
+Tópicos são derivados por SHA-256; não contêm nomes ou o código legível. Dados de jogo nunca são retidos no broker; somente o anúncio criptografado da sala, verificado por validade de tempo. Autoria e votos individuais só entram nas projeções públicas depois da apuração. O organizador, que executa a autoridade no navegador, é um participante confiável por definição; a solução não pretende esconder dele o estado que ele próprio mantém.
+
+## Retomada
+
+O organizador mantém estado e identidade criptográfica em localStorage. Mantenha esse aparelho com o jogo aberto e, durante a partida, preferencialmente à frente. Wake Lock é solicitado quando disponível, sem impedir o jogo quando o navegador não oferece esse recurso. Fechar/recarregar o organizador pausa a comunicação; os demais mantêm a tela e tentam novamente com a mesma identidade. O botão **Sua história continua** restaura a sala neste aparelho.
+
+Cada jogador salva seu lugar em localStorage. A reentrada autentica o token individual e recupera a mesma mão/pontuação. Trocar de aparelho, limpar o armazenamento ou usar janela anônima diferente não recupera automaticamente esse lugar. Ações possuem IDs: retransmissões não geram cartas/votos extras. Em 32 segundos sem batimento, um jogador é marcado desconectado. O organizador pode aguardar, fazer uma escolha aleatória pelo menu ou pular a rodada sem pontos.
+
+## Testes
+
+Testes locais iniciam dois brokers isolados e um servidor estático em `127.0.0.1`, **porta 0**, e encerram todos ao sair. O parâmetro `relay` só é aceito quando a página está em localhost/127.0.0.1 e só pode apontar para WebSockets nesses endereços. Convites públicos não podem injetar relays arbitrários.
+
+`E2E_LIVE=1` exercita os relays reais. `BASE_URL` permite testar o build publicado. Esses ensaios não substituem aparelhos físicos em Wi-Fi/4G distintos; os limites medidos estão no progresso do projeto. Não registrar payloads descriptografados, snapshots ou tokens em logs de rede.

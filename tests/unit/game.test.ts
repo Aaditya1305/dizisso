@@ -1,0 +1,365 @@
+import { describe, expect, it } from "vitest";
+import {
+  act,
+  addPlayer,
+  createGame,
+  displayedScore,
+  project,
+  RuleError,
+  setConnected,
+} from "../../src/engine/game";
+import type { GameState } from "../../src/engine/types";
+
+const ids = Array.from({ length: 120 }, (_, i) => i + 1);
+const rng =
+  (seed = 42) =>
+  () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+const owner = { playerId: "p0", isOwner: true };
+const actor = (playerId: string) => ({ playerId, isOwner: false });
+function game(count = 5) {
+  let state = createGame("ABCD2345", ids, 1000, rng());
+  for (let i = 0; i < count; i++)
+    state = addPlayer(state, `p${i}`, `Pessoa ${i}`);
+  return act(state, owner, { type: "start" }, 1000, () => 0);
+}
+function readyToVote(count = 5) {
+  let state = game(count);
+  const narrator = state.players[state.narratorIndex];
+  state = act(
+    state,
+    actor(narrator.id),
+    { type: "clue", cardId: narrator.hand[0], clue: "Uma porta para ontem" },
+    1100,
+  );
+  for (const player of state.players)
+    if (player.id !== narrator.id)
+      state = act(
+        state,
+        actor(player.id),
+        { type: "submit", cardIds: player.hand.slice(0, count === 3 ? 2 : 1) },
+        1200,
+        rng(player.color),
+      );
+  return state;
+}
+function voteScenario(correctCount: number) {
+  let state = readyToVote();
+  const story = state.players[state.narratorIndex].id;
+  const correct = state.table.find((c) => c.ownerId === story)!.slot;
+  const players = state.players.filter((p) => p.id !== story);
+  for (const [i, player] of players.entries()) {
+    const other = state.table.find(
+      (c) => c.ownerId !== story && c.ownerId !== player.id,
+    )!;
+    state = act(
+      state,
+      actor(player.id),
+      { type: "vote", slot: i < correctCount ? correct : other.slot },
+      2000,
+    );
+  }
+  return state;
+}
+function conserved(state: GameState) {
+  const all = [
+    ...state.deck,
+    ...state.discard,
+    ...state.players.flatMap((p) => p.hand),
+    ...Object.values(state.submissions).flat(),
+  ];
+  expect(all.length).toBe(120);
+  expect(new Set(all).size).toBe(120);
+  expect([...all].sort((a, b) => a - b)).toEqual(ids);
+}
+describe("Regras e privacidade", () => {
+  it.each([3, 4, 5, 6, 7, 8, 9, 10])(
+    "inicia com %i participantes, mãos distintas e cores únicas",
+    (count) => {
+      const state = game(count);
+      expect(state.phase).toBe("clue");
+      expect(state.players.length).toBe(count);
+      expect(new Set(state.players.map((p) => p.color)).size).toBe(count);
+      state.players.forEach((p) =>
+        expect(p.hand).toHaveLength(count === 3 ? 7 : 6),
+      );
+      conserved(state);
+    },
+  );
+  it("recusa início sem autorização, menos de 3, 11ª entrada e entrada tardia", () => {
+    let state = createGame("ABCD2345", ids);
+    state = addPlayer(state, "p0", "Ana");
+    expect(() => act(state, owner, { type: "start" })).toThrow(RuleError);
+    state = addPlayer(state, "p1", "Bia");
+    state = addPlayer(state, "p2", "Caio");
+    expect(() => act(state, actor("p1"), { type: "start" })).toThrow(RuleError);
+    expect(() => addPlayer(game(), "p6", "Novo")).toThrow(RuleError);
+    for (let i = 3; i < 10; i++)
+      state = addPlayer(state, `p${i}`, `Pessoa ${i}`);
+    expect(() => addPlayer(state, "p10", "Onze")).toThrow(/10 jogadores/);
+  });
+  it("não muta o estado anterior nem aceita carta alheia ou repetida", () => {
+    const state = game();
+    const snapshot = structuredClone(state);
+    expect(() =>
+      act(state, actor(state.players[0].id), {
+        type: "clue",
+        cardId: state.players[1].hand[0],
+        clue: "Pista",
+      }),
+    ).toThrow();
+    expect(state).toEqual(snapshot);
+    let three = game(3);
+    three = act(three, actor(three.players[0].id), {
+      type: "clue",
+      cardId: three.players[0].hand[0],
+      clue: "Pista",
+    });
+    expect(() =>
+      act(three, actor("p1"), {
+        type: "submit",
+        cardIds: [three.players[1].hand[0], three.players[1].hand[0]],
+      }),
+    ).toThrow();
+  });
+  it("não expõe mãos alheias, autoria ou votos antes da revelação", () => {
+    let state = readyToVote();
+    const me = state.players[1];
+    const view = project(state, actor(me.id));
+    expect(view.me?.hand).toEqual(me.hand);
+    expect(view.players.every((p) => !("hand" in p))).toBe(true);
+    expect(
+      view.table.every((card) => !("ownerId" in card) && !("votes" in card)),
+    ).toBe(true);
+    expect(view.result).toBeNull();
+    expect(project(state, { playerId: null, isOwner: false }).me).toBeNull();
+    const slot = state.table.find((c) => c.ownerId !== me.id)!.slot;
+    state = act(state, actor(me.id), { type: "vote", slot });
+    expect(project(state, actor(me.id)).me?.vote).toBe(slot);
+    expect(project(state, actor("p2")).me?.vote).toBeNull();
+    expect(
+      project(state, { playerId: null, isOwner: true }).table.every(
+        (c) => c.votes === undefined,
+      ),
+    ).toBe(true);
+  });
+  it("impede voto em si mesmo, voto do narrador e voto duplicado", () => {
+    let state = readyToVote();
+    const story = state.players[0];
+    const player = state.players[1];
+    expect(() =>
+      act(state, actor(story.id), { type: "vote", slot: 1 }),
+    ).toThrow();
+    expect(() =>
+      act(state, actor(player.id), {
+        type: "vote",
+        slot: state.table.find((c) => c.ownerId === player.id)!.slot,
+      }),
+    ).toThrow();
+    state = act(state, actor(player.id), {
+      type: "vote",
+      slot: state.table.find((c) => c.ownerId === story.id)!.slot,
+    });
+    expect(() =>
+      act(state, actor(player.id), { type: "vote", slot: 1 }),
+    ).toThrow();
+  });
+  it("embaralha/numeriza a mesa uma vez e mantém a ordem em todos os aparelhos", () => {
+    const state = readyToVote(10);
+    expect(state.table.map((c) => c.slot)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
+    const reference = project(state, actor("p0")).table.map((c) => [
+      c.slot,
+      c.cardId,
+    ]);
+    for (const p of state.players)
+      expect(
+        project(state, actor(p.id)).table.map((c) => [c.slot, c.cardId]),
+      ).toEqual(reference);
+    expect(state.table.map((c) => c.ownerId)).not.toEqual(
+      state.players.map((p) => p.id),
+    );
+  });
+  it("três jogadores têm cinco cartas na mesa e reposição de duas cartas", () => {
+    const state = readyToVote(3);
+    expect(state.table).toHaveLength(5);
+    expect(state.players.map((p) => p.hand.length)).toEqual([6, 5, 5]);
+    conserved(state);
+  });
+});
+describe("Pontuação e apresentação", () => {
+  it("alguns acertam: narrador e acertos ganham 3, bônus são independentes", () => {
+    const state = voteScenario(2);
+    expect(state.result?.outcome).toBe("balanced");
+    expect(state.result?.awards.filter((a) => a.reason === "clue")).toEqual([
+      { playerId: "p0", points: 3, reason: "clue" },
+    ]);
+    expect(
+      state.result?.awards.filter((a) => a.reason === "guess"),
+    ).toHaveLength(2);
+    expect(
+      state.result?.awards
+        .filter((a) => a.reason === "decoy")
+        .reduce((s, a) => s + a.points, 0),
+    ).toBe(2);
+    expect(state.players.reduce((s, p) => s + p.score, 0)).toBe(11);
+  });
+  it("todos acertam: só os demais ganham 2 e nenhum bônus de narrador", () => {
+    const state = voteScenario(4);
+    expect(state.result?.outcome).toBe("all");
+    expect(state.players.map((p) => p.score)).toEqual([0, 2, 2, 2, 2]);
+  });
+  it("ninguém acerta: demais ganham 2 mais os votos nas próprias cartas", () => {
+    const state = voteScenario(0);
+    expect(state.result?.outcome).toBe("none");
+    expect(state.players[0].score).toBe(0);
+    expect(
+      state.result?.awards.filter((a) => a.reason === "all-or-none"),
+    ).toHaveLength(4);
+    expect(state.players.reduce((s, p) => s + p.score, 0)).toBe(12);
+  });
+  it("agrupa a mesma ação e mantém os grupos sequenciais, um passo por casa", () => {
+    const state = voteScenario(2);
+    const result = state.result!;
+    expect(result.startsAt).toBe(3000);
+    expect(result.spotlightUntil - result.startsAt).toBe(4500);
+    const guesses = result.movements.find((m) => m.reason === "guess")!;
+    expect(guesses.playerIds).toHaveLength(2);
+    for (let i = 1; i < result.movements.length; i++)
+      expect(result.movements[i].startsAt).toBeGreaterThan(
+        result.movements[i - 1].startsAt + result.movements[i - 1].duration,
+      );
+    expect(
+      displayedScore("p1", state.players[1].score, result, result.startsAt),
+    ).toBe(0);
+    expect(
+      displayedScore(
+        "p1",
+        state.players[1].score,
+        result,
+        guesses.startsAt + 501,
+      ),
+    ).toBe(1);
+    expect(
+      displayedScore(
+        "p1",
+        state.players[1].score,
+        result,
+        guesses.startsAt + 962,
+      ),
+    ).toBe(2);
+    expect(
+      displayedScore("p1", state.players[1].score, result, result.endsAt),
+    ).toBe(state.players[1].score);
+    expect(() =>
+      act(state, owner, { type: "next" }, result.endsAt - 1),
+    ).toThrow();
+  });
+  it("final só após a apuração, aceita empate e reinicia no lobby sem perder pessoas", () => {
+    let state = readyToVote();
+    state.players.forEach((p) => (p.score = 29));
+    const correct = state.table.find((c) => c.ownerId === "p0")!.slot;
+    for (const p of state.players.filter((p) => p.id !== "p0"))
+      state = act(state, actor(p.id), { type: "vote", slot: correct }, 10000);
+    expect(state.phase).toBe("reveal");
+    expect(state.result?.winners).toEqual(["p1", "p2", "p3", "p4"]);
+    state = act(state, actor("p1"), { type: "next" }, state.result!.endsAt + 1);
+    expect(state.phase).toBe("finished");
+    state = act(state, owner, { type: "rematch" }, Date.now());
+    expect(state.phase).toBe("lobby");
+    expect(state.players).toHaveLength(5);
+    expect(
+      state.players.every((p) => p.score === 0 && p.hand.length === 0),
+    ).toBe(true);
+    conserved(state);
+  });
+});
+describe("Reciclagem e desconexões", () => {
+  it.each([3, 10])(
+    "conserva as 120 cartas em 80 rodadas com %i pessoas e recicla o descarte",
+    (count) => {
+      let state = game(count);
+      state.target = 10000;
+      const random = rng(913);
+      let recycled = false;
+      for (let turn = 0; turn < 80; turn++) {
+        const story = state.players[state.narratorIndex];
+        state = act(
+          state,
+          actor(story.id),
+          { type: "clue", cardId: story.hand[0], clue: `Pista ${turn}` },
+          1000,
+          random,
+        );
+        for (const p of state.players.filter((p) => p.id !== story.id))
+          state = act(
+            state,
+            actor(p.id),
+            { type: "submit", cardIds: p.hand.slice(0, count === 3 ? 2 : 1) },
+            1000,
+            random,
+          );
+        const correct = state.table.find((c) => c.ownerId === story.id)!.slot;
+        for (const p of state.players.filter((p) => p.id !== story.id))
+          state = act(
+            state,
+            actor(p.id),
+            { type: "vote", slot: correct },
+            1000,
+            random,
+          );
+        conserved(state);
+        const before = state.deck.length;
+        state = act(
+          state,
+          owner,
+          { type: "next" },
+          state.result!.endsAt + 1,
+          random,
+        );
+        conserved(state);
+        if (state.deck.length > before) recycled = true;
+      }
+      expect(recycled).toBe(true);
+    },
+  );
+  it("ajuda só desconectado, sem autorizar outro jogador a agir por ele", () => {
+    let state = game();
+    state = act(state, actor("p0"), {
+      type: "clue",
+      cardId: state.players[0].hand[0],
+      clue: "Pista",
+    });
+    expect(() =>
+      act(state, owner, { type: "assist", playerId: "p1" }),
+    ).toThrow();
+    state = setConnected(state, "p1", false);
+    expect(() =>
+      act(state, actor("p2"), { type: "assist", playerId: "p1" }),
+    ).toThrow();
+    state = act(state, owner, { type: "assist", playerId: "p1" });
+    expect(state.submissions.p1).toHaveLength(1);
+    conserved(state);
+  });
+  it("pular rodada descarta só enviadas, preserva pontos e passa a vez", () => {
+    let state = game();
+    state = act(state, actor("p0"), {
+      type: "clue",
+      cardId: state.players[0].hand[0],
+      clue: "Pista",
+    });
+    state = act(state, actor("p1"), {
+      type: "submit",
+      cardIds: [state.players[1].hand[0]],
+    });
+    state = act(state, owner, { type: "skip-round" });
+    expect(state.phase).toBe("clue");
+    expect(state.narratorIndex).toBe(1);
+    expect(state.round).toBe(2);
+    expect(state.players.every((p) => p.score === 0)).toBe(true);
+    conserved(state);
+  });
+});

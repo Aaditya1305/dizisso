@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.test-out/
+test-results/
+playwright-report/
+.automation/
+*.local
+.env*
+!.env.example
+*.tsbuildinfo

@@ -20,11 +20,13 @@ export function Lobby({
   send,
   copy,
   online,
+  onRules,
 }: {
   view: View;
   send: (a: Action) => void;
   copy: (text: string) => void;
   online: boolean;
+  onRules: () => void;
 }) {
   return (
     <section className="lobby-layout">
@@ -79,7 +81,13 @@ export function Lobby({
       <div className="lobby-people">
         <div className="section-heading">
           <h2>A turma</h2>
-          <span className="count-pill">{view.players.length} / 10</span>
+          <div className="lobby-section-actions">
+            <button className="text-button lobby-rules" onClick={onRules}>
+              <Icon name="help" />
+              Como jogar
+            </button>
+            <span className="count-pill">{view.players.length} / 10</span>
+          </div>
         </div>
         <div className="player-list">
           {view.players.map((player) => (

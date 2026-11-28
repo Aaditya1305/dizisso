@@ -256,8 +256,8 @@ export function Home({
         )}
       </footer>
       {rules && (
-        <Modal title="Uma pista para começar" onClose={() => setRules(false)}>
-          <Rules />
+        <Modal title="Como jogar Entrelinhas" onClose={() => setRules(false)}>
+          <Rules onClose={() => setRules(false)} />
         </Modal>
       )}
     </main>

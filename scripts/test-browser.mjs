@@ -179,6 +179,34 @@ try {
   await noOverflow(visual, "home mobile");
   await visual.setViewportSize({ width: 320, height: 740 });
   await noOverflow(visual, "home 320");
+  await visual.getByLabel("Seu nome").fill("Nome preservado");
+  await visual.getByRole("button", { name: "Como jogar", exact: true }).click();
+  const homeManual = visual.getByRole("dialog", {
+    name: "Como jogar Entrelinhas",
+  });
+  await expect(homeManual).toBeVisible();
+  await homeManual
+    .getByRole("button", { name: "Quantas cartas?", exact: true })
+    .click();
+  await expect(
+    homeManual.getByRole("heading", {
+      name: "3. Quantas cartas cada um joga?",
+    }),
+  ).toBeInViewport();
+  expect(
+    await homeManual.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+  await screenshot(visual, "manual-cartas-320");
+  await homeManual
+    .getByRole("button", { name: "Uma rodada de exemplo", exact: true })
+    .click();
+  await expect(
+    homeManual.getByRole("heading", { name: "6. Uma rodada de exemplo" }),
+  ).toBeInViewport();
+  await homeManual
+    .getByRole("button", { name: "Entendi, vamos jogar", exact: true })
+    .click();
+  await expect(visual.getByLabel("Seu nome")).toHaveValue("Nome preservado");
   await visual.context().close();
   for (const count of process.env.E2E_PLAYERS
     ? process.env.E2E_PLAYERS.split(",").map(Number)
@@ -251,6 +279,25 @@ try {
     };
     const byId = await identities();
     const all = central ? [...phones, central] : phones;
+    const beforeManual = await states();
+    for (const p of [host, phones[1]]) {
+      await p.getByRole("button", { name: "Como jogar", exact: true }).click();
+      const manual = p.getByRole("dialog", { name: "Como jogar Entrelinhas" });
+      await manual
+        .getByRole("button", { name: "Pontuação", exact: true })
+        .click();
+      await expect(
+        manual.getByRole("heading", { name: "5. Como ganhar pontos" }),
+      ).toBeInViewport();
+      await manual
+        .getByRole("button", { name: "Entendi, vamos jogar", exact: true })
+        .click();
+      await expect(p.getByTestId("lobby-player")).toHaveCount(count);
+    }
+    expect((await states()).players.map((p) => p.id)).toEqual(
+      beforeManual.players.map((p) => p.id),
+    );
+    expect((await states()).phase).toBe("lobby");
     await host.getByRole("button", { name: "Começar a partida" }).click();
     const rounds = process.env.E2E_ROUNDS
       ? Number(process.env.E2E_ROUNDS)

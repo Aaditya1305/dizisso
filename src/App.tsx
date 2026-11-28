@@ -388,6 +388,7 @@ export default function App() {
               send={send}
               copy={copy}
               online={state.connection === "connected"}
+              onRules={() => setRules(true)}
             />
           ) : showFinal ? (
             <Podium view={view} send={send} now={now} />
@@ -658,8 +659,8 @@ export default function App() {
         </Modal>
       )}
       {rules && (
-        <Modal title="Uma pista para começar" onClose={() => setRules(false)}>
-          <Rules />
+        <Modal title="Como jogar Entrelinhas" onClose={() => setRules(false)}>
+          <Rules onClose={() => setRules(false)} />
         </Modal>
       )}
       {zoom !== null && (

@@ -8,6 +8,14 @@ PR #1 mergeada após CI verde (`46142895191`), main `a3d118211d0a0e1b72debcb1b06
 
 ## Decisões
 
+### Manual completo — pedido de 28/11/2026
+
+- Dono testou três pessoas e pediu explicar as regras, especialmente os dois envios, e publicar um manual para iniciantes na tela inicial e na sala de espera.
+- Conferido no motor: três participantes usam sete cartas em mão; narrador envia uma e os outros enviam duas (mesa com cinco). De quatro a dez, todos usam seis cartas em mão e enviam uma (mesa com uma carta por pessoa). Cada não narrador tem só um voto em qualquer tamanho de grupo.
+- `Rules.tsx` ampliado para manual de oito partes: objetivo, preparação, tabela de quantidades e justificativa da exceção, rodada, pontuação/bonus, exemplo completo de cinco pessoas, vitória/empates e dúvidas/controles/retomada. Índice com navegação, tabelas legíveis no celular e botão para voltar ao jogo.
+- Manual compartilhado pela tela inicial, menu da partida e novo botão visível **Como jogar** na sala de espera, acessível ao organizador e aos convidados. Regras e motor preservados.
+- Validação local: 30 testes/typecheck/build verdes; Chromium em 320 px abriu e navegou pelo manual sem transbordamento e preservou o nome do formulário. Organizador e convidado abriram/fecharam a ajuda no lobby, mantiveram os mesmos lugares e iniciaram duas rodadas com três pessoas; gestos/reconexão continuaram verdes. CI e publicação seguem a PR desta alteração.
+
 - React + TypeScript + Vite; motor puro, projeções privadas e UI desacoplada.
 - Pareamento por WebSocket TLS com dois relays independentes e criptografia no aplicativo; remove dependência de ICE/WebRTC/NAT do Pedravale. Serviços públicos são dependência externa, sem garantia contratual; conexão precisa ser exercitada no navegador.
 - Cada cliente recebe somente sua mão/voto e a mesa pública. Organizador é autoridade e mantém snapshot local.

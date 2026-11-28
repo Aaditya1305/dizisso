@@ -4,6 +4,8 @@ Uma pista. Muitas histórias. Jogo de associação de imagens para **3 a 10 pess
 
 Abra o jogo, escolha seu nome e crie uma sala. Compartilhe o link, QR ou código de oito caracteres. Quem criou a sala também joga. A TV é opcional: no menu **Outras formas de jogar**, um aparelho pode criar/entrar como tela central sem ocupar vaga.
 
+O botão **Como jogar**, disponível no início, na sala de espera e pelo menu da partida, abre o manual completo para iniciantes: preparação, quantidade de cartas por grupo, rodada, pontuação, exemplo e dúvidas. Com três pessoas, somente os outros jogadores enviam duas cartas; de quatro a dez, cada pessoa envia uma.
+
 Na mão e na votação, deslize para os lados ou use as setas. Toque na imagem para ampliar. Para enviar sua carta, arraste para cima ou use o botão. O narrador escreve uma pista antes de enviar. Com três pessoas, os outros escolhem duas cartas. Os votos são confirmados e secretos até a revelação.
 
 Depois de todos votarem, os aparelhos mostram a carta certa e o tabuleiro. Os peões avançam casa a casa, agrupados por motivo. Ao terminar, qualquer participante pode continuar. A partida acaba ao atingir 30 casas; vence quem tiver mais, com empate compartilhado.

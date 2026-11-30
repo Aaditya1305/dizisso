@@ -361,6 +361,7 @@ try {
     const all = central ? [...phones, central] : phones;
     if (central) await expect(central.locator(".lobby-colors")).toHaveCount(0);
     const beforeColors = await states();
+    let raceLoser;
     if (!live) {
       racingClients.clear();
       arrivedRacers.clear();
@@ -404,9 +405,7 @@ try {
       expect(afterRace.players.find((p) => p.id === loserId).color).toBe(
         beforeColors.players.find((p) => p.id === loserId).color,
       );
-      await loser
-        .getByRole("button", { name: "Fechar aviso", exact: true })
-        .click();
+      raceLoser = loser;
     } else {
       await phones[1].getByTestId("lobby-color-10").click();
       await expect(phones[1].getByTestId("lobby-color-10")).toHaveAttribute(
@@ -420,6 +419,17 @@ try {
       "true",
     );
     await expect(phones[1].getByTestId("lobby-color-11")).toBeDisabled();
+    if (raceLoser) {
+      // O próximo estado do host não deve apagar a rejeição da escolha anterior.
+      await expect(raceLoser.getByTestId("lobby-color-11")).toBeDisabled();
+      await expect(raceLoser.getByRole("alert")).toContainText(
+        "Essa cor acabou de ser escolhida",
+      );
+      await raceLoser
+        .getByRole("button", { name: "Fechar aviso", exact: true })
+        .click();
+      await expect(raceLoser.getByRole("alert")).toHaveCount(0);
+    }
     const chosenColors = (await states()).players.map((p) => ({
       id: p.id,
       color: p.color,

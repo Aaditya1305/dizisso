@@ -153,7 +153,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-O clone exige acesso enquanto o repositório estiver privado. `npm run dev` abre o Vite em loopback, porta 4190. Em servidor compartilhado, consulte primeiro as regras e o registro de portas desse ambiente. Os testes automatizados usam servidores e brokers descartáveis em portas efêmeras, encerrados ao final.
+`npm run dev` abre o Vite em loopback, porta 4190. Os testes automatizados usam servidores e brokers descartáveis em portas efêmeras, encerrados ao final.
 
 `npm run build` também gera os avisos de terceiros e copia licença/privacidade para o site publicado. Ao mudar dependências de produção, rode `npm run licenses` e inclua os arquivos atualizados no commit.
 

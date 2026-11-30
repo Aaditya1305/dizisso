@@ -1,0 +1,32 @@
+# Changelog
+
+Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numeração de versões no formato major.minor.patch.
+
+## Não publicado
+
+- Estrutura de governança para contribuições: código de conduta, formulários de issues e modelo de pull request.
+- Documentação preparada para contribuições externas.
+
+## 1.0.0 — versão inicial (versão declarada no package.json)
+
+### Adicionado
+
+- Jogo de associação de imagens para 3 a 10 participantes, com regras e pontuação próprias.
+- Baralho com 120 ilustrações estáticas, tabuleiro e peões.
+- Salas por código, link e QR Code, com central opcional para TV ou computador.
+- Escolha exclusiva de cores no lobby, gestos de navegação e manual integrado.
+- Reconexão e retomada de sessões no armazenamento local.
+- Publicação via GitHub Pages, documentação de arquitetura, privacidade, segurança e licenciamento.
+
+### Corrigido
+
+- Recuperação de imagens sem substituição das cartas e melhorias na apresentação da revelação.
+- Tratamento de disputas simultâneas pela cor do peão e persistência do aviso de conflito.
+- Compatibilidade de retomada durante a migração da marca para Dizisso.
+
+### Segurança
+
+- Transporte WSS/MQTT e canais individuais criptografados, conforme as limitações descritas em SECURITY.md.
+- Workflows com permissões mínimas, actions diretas fixadas por SHA e Dependabot configurado.
+
+Este registro descreve a versão existente no código; não representa a criação de uma tag ou GitHub Release.

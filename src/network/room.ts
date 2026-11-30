@@ -518,7 +518,10 @@ export class Room {
         this.update({
           view: message.view,
           connection: "connected",
-          message: "",
+          // Atualizações periódicas não devem apagar um erro de ação já exibido.
+          // Limpe apenas o aviso de conexão ao retomar; o jogador fecha o erro
+          // ou inicia outra ação explicitamente.
+          message: resuming ? "" : this.current.message,
           pending: !!this.pendingAction,
         });
       } else if (message.kind === "error") {

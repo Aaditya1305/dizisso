@@ -126,7 +126,9 @@ describe("Validação runtime antes da aplicação", () => {
     const room = await roomCrypto("ABCD2345"),
       packet = await seal(room.key, { ok: true }, room.topic);
     expect(validSealed(packet)).toBe(true);
-    expect(validPacket({ epoch: id(), sealed: packet })).toBe(true);
+    expect(validPacket({ epoch: id(), sequence: 1, sealed: packet })).toBe(
+      true,
+    );
     for (const value of [
       null,
       { iv: "", body: "" },
@@ -137,7 +139,13 @@ describe("Validação runtime antes da aplicação", () => {
   });
   it("não aceita chave privada ou coordenadas arbitrárias na negociação", async () => {
     const keys = await makeIdentity();
-    const hello = { kind: "hello", id: id(), publicKey: keys.saved.publicKey };
+    const hello = {
+      kind: "hello",
+      id: id(),
+      epoch: id(),
+      nonce: id(),
+      publicKey: keys.saved.publicKey,
+    };
     expect(validHello(hello)).toBe(true);
     expect(validHello({ ...hello, publicKey: keys.saved.privateKey })).toBe(
       false,
@@ -150,7 +158,7 @@ describe("Validação runtime antes da aplicação", () => {
     ).toBe(false);
     expect(
       validNotice({
-        version: 1,
+        version: 2,
         epoch: id(),
         at: Date.now(),
         publicKey: keys.saved.publicKey,
@@ -234,8 +242,16 @@ it("limita peers e negociações preliminares e permite retomar após expiraçã
   for (let i = 0; i < 1000; i++)
     peers.set(String(i), { auth: null, lastSeen: now });
   expect(peers.size).toBe(LIMITS.unauthenticatedPeers);
+  peers.set("authenticated", { auth: {}, lastSeen: now });
+  peers.set("authenticated", { auth: null, lastSeen: now });
+  expect([...peers.values()].filter((p) => !p.auth)).toHaveLength(
+    LIMITS.unauthenticatedPeers,
+  );
+  expect(peers.get("authenticated")?.auth).not.toBeNull();
   now = LIMITS.unauthenticatedMs;
   peers.prune();
+  expect(peers.size).toBe(1);
+  peers.delete("authenticated");
   expect(peers.size).toBe(0);
   for (let i = 0; i < 1000; i++)
     peers.set(String(i), { auth: {}, lastSeen: now });

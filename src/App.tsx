@@ -5,6 +5,7 @@ import { COLORS, type Action, type View } from "./engine/types";
 import { displayedScore } from "./engine/game";
 import { Room, type RoomUpdate } from "./network/room";
 import { clearSession, readSession, type Session } from "./network/storage";
+import { eraseLocalData } from "./network/retention";
 import { formatCode, normalizeCode } from "./network/crypto";
 import { useClock } from "./hooks/useClock";
 import { useSound } from "./hooks/useSound";
@@ -135,6 +136,16 @@ export default function App() {
   const [saved, setSaved] = useState<Session | null>(() => readSession());
   const [room, setRoom] = useState<Room | null>(null);
   const roomRef = useRef<Room | null>(null);
+  useEffect(() => {
+    const erased = (event: StorageEvent) => {
+      if (event.key !== "dizisso.erase.v1" || !event.newValue) return;
+      setSaved(null);
+      // A home tab must not keep a cached resume token/name after another tab erased it.
+      if (!roomRef.current) location.replace(location.pathname);
+    };
+    window.addEventListener("storage", erased);
+    return () => window.removeEventListener("storage", erased);
+  }, []);
   const [state, setState] = useState<RoomUpdate>(initialState);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -293,11 +304,15 @@ export default function App() {
   };
   const showFinal = view?.phase === "finished";
   const displayScreen = (value: boolean) => {
-    if (room)
-      writeBrandValue(
-        `display.${room.session.code}`,
-        value ? "screen" : "hand",
-      );
+    try {
+      if (room)
+        writeBrandValue(
+          `display.${room.session.code}`,
+          value ? "screen" : "hand",
+        );
+    } catch {
+      /* Display mode can still change without local persistence. */
+    }
     setScreen(value);
   };
   if (!room)
@@ -331,6 +346,15 @@ export default function App() {
         }}
         onResume={() => {
           if (saved) void attach(() => Room.resume(saved, setState));
+        }}
+        onErase={() => {
+          if (!eraseLocalData()) {
+            setError(
+              "O navegador bloqueou a remoção. Apague os dados deste site nas configurações do navegador.",
+            );
+            return;
+          }
+          location.replace(location.pathname);
         }}
       />
     );

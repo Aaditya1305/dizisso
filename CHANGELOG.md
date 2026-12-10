@@ -21,7 +21,7 @@ Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numer
 - Instruções de agentes e continuidade de manutenção removidas do versionamento; configuração de manutenção permanece local.
 
 - Estrutura de governança para contribuições: código de conduta, formulários de issues e modelo de pull request.
-- Documentação preparada para contribuições externas.
+- Documentação preparada para contribuições externas, com versões em inglês do README e dos guias de contribuição e segurança (#64).
 
 ## 1.0.0 — versão inicial (versão declarada no package.json)
 

@@ -1,4 +1,9 @@
-import { readBrandValue, writeBrandValue } from "./network/compat";
+import {
+  browserStorage,
+  readBrandValue,
+  WIRE_NAMESPACE,
+  writeBrandValue,
+} from "./network/compat";
 import { useEffect, useRef, useState } from "react";
 import { CARD_IDS, provisionalDeck } from "./cards";
 import { COLORS, type Action, type View } from "./engine/types";
@@ -173,6 +178,19 @@ export default function App() {
   const [vibration, setVibration] = useState(
     () => readBrandValue("vibration") !== "false",
   );
+  useEffect(() => {
+    const syncVibration = (event: StorageEvent) => {
+      if (event.storageArea !== browserStorage()) return;
+      if (
+        event.key === null ||
+        event.key === "dizisso.vibration" ||
+        event.key === `${WIRE_NAMESPACE}.vibration`
+      )
+        setVibration(readBrandValue("vibration") !== "false");
+    };
+    window.addEventListener("storage", syncVibration);
+    return () => window.removeEventListener("storage", syncVibration);
+  }, []);
   const toggleVibration = () => {
     const enabled = !vibration;
     setVibration(enabled);

@@ -4,6 +4,10 @@ Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numer
 
 ## Não publicado
 
+### Corrigido
+
+- Tela central mostra quantas pessoas já enviaram suas cartas, sem contar quem narrou a rodada (#33).
+
 ### Segurança
 
 - CSP no build publicado, com origens de recursos/conexões restritas e configuração de relays validada; testes de bloqueio e de violações inesperadas (#19).

@@ -1,4 +1,9 @@
-import { readBrandValue, writeBrandValue } from "./network/compat";
+import {
+  browserStorage,
+  readBrandValue,
+  WIRE_NAMESPACE,
+  writeBrandValue,
+} from "./network/compat";
 import { useEffect, useRef, useState } from "react";
 import { CARD_IDS, provisionalDeck } from "./cards";
 import { COLORS, type Action, type View } from "./engine/types";
@@ -170,6 +175,31 @@ export default function App() {
   const { view } = state;
   const now = useClock(view?.serverTime);
   const sound = useSound();
+  const [vibration, setVibration] = useState(
+    () => readBrandValue("vibration") !== "false",
+  );
+  useEffect(() => {
+    const syncVibration = (event: StorageEvent) => {
+      if (event.storageArea !== browserStorage()) return;
+      if (
+        event.key === null ||
+        event.key === "dizisso.vibration" ||
+        event.key === `${WIRE_NAMESPACE}.vibration`
+      )
+        setVibration(readBrandValue("vibration") !== "false");
+    };
+    window.addEventListener("storage", syncVibration);
+    return () => window.removeEventListener("storage", syncVibration);
+  }, []);
+  const toggleVibration = () => {
+    const enabled = !vibration;
+    setVibration(enabled);
+    try {
+      writeBrandValue("vibration", String(enabled));
+    } catch {
+      // A preferência ainda funciona nesta aba quando o armazenamento falha.
+    }
+  };
   const rawCode = normalizeCode(
     new URLSearchParams(location.search).get("sala") ?? "",
   );
@@ -271,7 +301,11 @@ export default function App() {
   useEffect(() => {
     if (!view || ["lobby", "finished"].includes(view.phase)) return;
     sound.chime(view.phase === "reveal");
-    if (document.visibilityState === "visible" && navigator.vibrate)
+    if (
+      vibration &&
+      document.visibilityState === "visible" &&
+      navigator.vibrate
+    )
       navigator.vibrate(
         view.phase === "clue" && view.me?.id === view.narratorId
           ? [70, 50, 70]
@@ -664,6 +698,23 @@ export default function App() {
               </span>
               <span
                 className={`switch-indicator ${sound.enabled ? "on" : ""}`}
+              />
+            </button>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Vibração"
+              aria-checked={vibration}
+              onClick={toggleVibration}
+            >
+              <Icon name="vibration" />
+              <span>
+                <b>Vibração</b>
+                <small>Vibrações ao mudar de etapa.</small>
+              </span>
+              <span
+                className={`switch-indicator ${vibration ? "on" : ""}`}
+                aria-hidden="true"
               />
             </button>
             <button

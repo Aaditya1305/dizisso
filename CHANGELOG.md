@@ -4,6 +4,10 @@ Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numer
 
 ## Não publicado
 
+### Adicionado
+
+- As opções da partida permitem desligar a vibração e salvam a preferência neste navegador (#51).
+
 ### Corrigido
 
 - Cliques e toques no espaçamento interno dos modais não os fecham mais; o fundo externo, Escape e o botão de fechar continuam funcionando (#41).

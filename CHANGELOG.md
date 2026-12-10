@@ -4,6 +4,10 @@ Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numer
 
 ## Não publicado
 
+### Corrigido
+
+- O menu do organizador só oferece ajuda quando há uma ação pendente para o jogador desconectado (#32).
+
 ### Segurança
 
 - CSP no build publicado, com origens de recursos/conexões restritas e configuração de relays validada; testes de bloqueio e de violações inesperadas (#19).

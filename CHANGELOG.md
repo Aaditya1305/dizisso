@@ -4,6 +4,10 @@ Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numer
 
 ## Não publicado
 
+### Corrigido
+
+- Ao sair da sala, libera o bloqueio de suspensão de tela mesmo se o navegador ainda estava processando o pedido (#43).
+
 ### Segurança
 
 - CSP no build publicado, com origens de recursos/conexões restritas e configuração de relays validada; testes de bloqueio e de violações inesperadas (#19).

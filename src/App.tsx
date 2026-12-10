@@ -1,23 +1,26 @@
 import { readBrandValue, writeBrandValue } from "./network/compat";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { CARD_IDS, provisionalDeck } from "./cards";
 import { COLORS, type Action, type View } from "./engine/types";
 import { displayedScore } from "./engine/game";
-import { Room, type RoomUpdate } from "./network/room";
+import type { Room, RoomUpdate } from "./network/room";
 import { clearSession, readSession, type Session } from "./network/storage";
 import { eraseLocalData } from "./network/retention";
 import { formatCode, normalizeCode } from "./network/crypto";
+import { invitation } from "./network/invitation";
 import { useClock } from "./hooks/useClock";
 import { useSound } from "./hooks/useSound";
 import { Board, currentMovement, movementText, Pawn } from "./components/Board";
 import { Card } from "./components/Card";
 import { Home } from "./components/Home";
 import { Icon } from "./components/Icon";
-import { invitation, Lobby } from "./components/Lobby";
+import { About, Rules } from "./components/LazyPanels";
 import { Modal } from "./components/Modal";
 import { Play } from "./components/Play";
-import { About } from "./components/About";
-import { Rules } from "./components/Rules";
+
+const Lobby = lazy(() =>
+  import("./components/Lobby").then((mod) => ({ default: mod.Lobby })),
+);
 
 const initialState: RoomUpdate = {
   view: null,
@@ -188,7 +191,7 @@ export default function App() {
       setToast(`Copie: ${text}`);
     }
   };
-  const attach = async (factory: () => Promise<Room>) => {
+  const attach = async (factory: (client: typeof Room) => Promise<Room>) => {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -198,7 +201,8 @@ export default function App() {
         throw new Error(
           "Abra o jogo pelo endereço HTTPS para conectar com segurança.",
         );
-      const created = await factory();
+      const { Room: client } = await import("./network/room");
+      const created = await factory(client);
       roomRef.current?.close();
       roomRef.current = created;
       setRoom(created);
@@ -323,7 +327,9 @@ export default function App() {
         busy={busy}
         error={error}
         onCreate={(name, asScreen) => {
-          void attach(() => Room.create(name, asScreen, CARD_IDS, setState));
+          void attach((client) =>
+            client.create(name, asScreen, CARD_IDS, setState),
+          );
         }}
         onJoin={(code, name, asScreen) => {
           if (code.length !== 8) {
@@ -340,12 +346,12 @@ export default function App() {
             );
             return;
           }
-          void attach(() =>
-            Room.join(code, name, asScreen, setState, pin ?? undefined),
+          void attach((client) =>
+            client.join(code, name, asScreen, setState, pin ?? undefined),
           );
         }}
         onResume={() => {
-          if (saved) void attach(() => Room.resume(saved, setState));
+          if (saved) void attach((client) => client.resume(saved, setState));
         }}
         onErase={() => {
           if (!eraseLocalData()) {
@@ -459,15 +465,23 @@ export default function App() {
               </button>
             </section>
           ) : view.phase === "lobby" ? (
-            <Lobby
-              view={view}
-              send={send}
-              copy={copy}
-              online={state.connection === "connected"}
-              pending={state.pending}
-              onRules={() => setRules(true)}
-              hostFingerprint={room.session.hostFingerprint}
-            />
+            <Suspense
+              fallback={
+                <section className="connecting-screen">
+                  <p role="status">Carregando a sala…</p>
+                </section>
+              }
+            >
+              <Lobby
+                view={view}
+                send={send}
+                copy={copy}
+                online={state.connection === "connected"}
+                pending={state.pending}
+                onRules={() => setRules(true)}
+                hostFingerprint={room.session.hostFingerprint}
+              />
+            </Suspense>
           ) : showFinal ? (
             <Podium view={view} send={send} now={now} />
           ) : presentation ? (

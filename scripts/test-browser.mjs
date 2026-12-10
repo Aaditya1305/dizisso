@@ -468,6 +468,15 @@ try {
       `Cenário ${count}: criando sala e pareando aparelhos sem WebRTC.`,
     );
     const host = await page(390, 844);
+    await host.addInitScript(() => {
+      window.fixtureVibrations = [];
+      Object.defineProperty(navigator, "vibrate", {
+        value: (pattern) => {
+          window.fixtureVibrations.push(pattern);
+          return true;
+        },
+      });
+    });
     await host.goto(url());
     await host.getByLabel("Seu nome").fill("Pessoa 1");
     await host.getByRole("button", { name: "Criar sala e convidar" }).click();
@@ -716,6 +725,18 @@ try {
       beforeManual.players.map((p) => p.id),
     );
     expect((await states()).phase).toBe("lobby");
+    await host.getByRole("button", { name: "Opções da partida" }).click();
+    const vibration = host.getByRole("switch", { name: "Vibração" });
+    await expect(vibration).toHaveAttribute("aria-checked", "true");
+    await vibration.click();
+    await expect(vibration).toHaveAttribute("aria-checked", "false");
+    expect(
+      await host.evaluate(() => localStorage.getItem("dizisso.vibration")),
+    ).toBe("false");
+    await host
+      .getByRole("dialog", { name: "No seu ritmo" })
+      .getByRole("button", { name: "Fechar", exact: true })
+      .click();
     await host.getByRole("button", { name: "Começar a partida" }).click();
     const rounds = process.env.E2E_ROUNDS
       ? Number(process.env.E2E_ROUNDS)
@@ -733,6 +754,10 @@ try {
       console.log(`Cenário ${count}: rodada ${turn + 1}.`);
       let state = await states();
       expect(state.phase).toBe("clue");
+      await expect(
+        host.getByRole("button", { name: "Ver tabuleiro" }),
+      ).toBeVisible();
+      expect(await host.evaluate(() => window.fixtureVibrations)).toEqual([]);
       actualRounds++;
       const storyteller = state.players[state.narratorIndex];
       const narrator = byId.get(storyteller.id);

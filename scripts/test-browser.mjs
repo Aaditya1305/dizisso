@@ -468,6 +468,7 @@ try {
       `Cenário ${count}: criando sala e pareando aparelhos sem WebRTC.`,
     );
     const host = await page(390, 844);
+    const checkPhase = count === 3 && !live;
     await host.goto(url());
     await host.getByLabel("Seu nome").fill("Pessoa 1");
     await host.getByRole("button", { name: "Criar sala e convidar" }).click();
@@ -476,6 +477,13 @@ try {
       "connected",
       { timeout: 15000 },
     );
+    if (checkPhase) {
+      const status = host.getByTestId("phase-status");
+      await expect(status).toHaveText("Sala de espera.");
+      await status.evaluate((node) => {
+        window.fixturePhaseStatus = node;
+      });
+    }
     const code = await host.evaluate(
       () => JSON.parse(localStorage.getItem("dizisso.session.v1")).code,
     );
@@ -737,6 +745,12 @@ try {
       const storyteller = state.players[state.narratorIndex];
       const narrator = byId.get(storyteller.id);
       await expect(narrator.locator(".hand-screen")).toBeVisible();
+      if (checkPhase && turn === 0) {
+        await expect(narrator.getByTestId("phase-status")).toHaveText(
+          "Rodada 1. Sua vez de narrar.",
+        );
+        await expect(narrator.locator(".game-shell h1").first()).toBeFocused();
+      }
       if (count === 3 && turn === 0 && !live) {
         const pattern = `**/assets/cards/carta-${String(storyteller.hand[0]).padStart(3, "0")}.webp*`;
         await narrator.route(pattern, (route) => route.abort());
@@ -841,6 +855,18 @@ try {
         "data-phase",
         "vote",
       );
+      if (checkPhase && turn === 0) {
+        const voter = phones.find((p) => p !== narrator);
+        await expect(voter.getByTestId("phase-status")).toHaveText(
+          "Rodada 1. Hora de votar.",
+        );
+        await expect(voter.locator(".game-shell h1").first()).toBeFocused();
+        expect(
+          await host
+            .getByTestId("phase-status")
+            .evaluate((node) => node === window.fixturePhaseStatus),
+        ).toBe(true);
+      }
       await expect(narrator.locator(".vote-screen")).toBeVisible();
       await expect(
         narrator.getByRole("button", { name: /^Votar na carta/ }),

@@ -31,6 +31,33 @@ type WakeLock = {
   released: boolean;
   addEventListener: (type: string, fn: () => void) => void;
 };
+
+function describePhase(view: View, screen: boolean): string {
+  const narrator = view.players.find((player) => player.id === view.narratorId);
+  const narrating = !screen && view.me?.id === view.narratorId;
+  const round = `Rodada ${view.round}.`;
+  switch (view.phase) {
+    case "lobby":
+      return "Sala de espera.";
+    case "clue":
+      return narrating
+        ? `${round} Sua vez de narrar.`
+        : `${round} ${narrator?.name ?? "O narrador"} está imaginando.`;
+    case "submit":
+      return screen || narrating
+        ? `${round} A turma está escolhendo as cartas.`
+        : `${round} Hora de escolher suas cartas.`;
+    case "vote":
+      return screen || narrating
+        ? `${round} A turma está votando.`
+        : `${round} Hora de votar.`;
+    case "reveal":
+      return `${round} Confira os votos e os pontos.`;
+    case "finished":
+      return "Partida encerrada. Confira o placar final.";
+  }
+}
+
 function ScoreStrip({
   view,
   now,
@@ -136,6 +163,7 @@ export default function App() {
   const [saved, setSaved] = useState<Session | null>(() => readSession());
   const [room, setRoom] = useState<Room | null>(null);
   const roomRef = useRef<Room | null>(null);
+  const gameRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const erased = (event: StorageEvent) => {
       if (event.key !== "dizisso.erase.v1" || !event.newValue) return;
@@ -156,10 +184,23 @@ export default function App() {
   const [zoom, setZoom] = useState<number | null>(null);
   const [screen, setScreen] = useState(false);
   const [toast, setToast] = useState("");
+  const [phaseAnnouncement, setPhaseAnnouncement] = useState("");
   const [leaving, setLeaving] = useState(false);
   const [confirmAction, setConfirmAction] = useState<Action | null>(null);
   const wakeLock = useRef<WakeLock | null>(null);
   const { view } = state;
+  const phaseMessage = view
+    ? !view.me && room?.session.role === "player"
+      ? "Você saiu da partida."
+      : describePhase(view, screen)
+    : "";
+  const connectionMessage =
+    state.connection === "connected"
+      ? ""
+      : state.message ||
+        (state.connection === "connecting"
+          ? "Conectando a sala…"
+          : "Reconectando. Sua partida está guardada.");
   const now = useClock(view?.serverTime);
   const sound = useSound();
   const rawCode = normalizeCode(
@@ -262,6 +303,19 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [view?.phase, view?.round]);
   useEffect(() => {
+    setPhaseAnnouncement(phaseMessage);
+    if (!phaseMessage) return;
+    const frame = requestAnimationFrame(() => {
+      const game = gameRef.current;
+      if (!game || game.querySelector("dialog[open]")) return;
+      const title = game.querySelector("h1");
+      if (!title) return;
+      title.tabIndex = -1;
+      title.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [phaseMessage, room]);
+  useEffect(() => {
     if (!view || ["lobby", "finished"].includes(view.phase)) return;
     sound.chime(view.phase === "reveal");
     if (document.visibilityState === "visible" && navigator.vibrate)
@@ -360,10 +414,23 @@ export default function App() {
     );
   return (
     <main
+      ref={gameRef}
       className={`game-shell ${screen ? "central-screen" : ""} ${presentation ? "presentation-screen" : ""}`}
       data-phase={view?.phase ?? "connecting"}
       data-connected={state.connection}
     >
+      <p className="sr-only" role="status" data-testid="phase-status">
+        {phaseAnnouncement}
+      </p>
+      <p className="sr-only" role="status">
+        {connectionMessage}
+      </p>
+      <p className="sr-only" role="status">
+        {view?.notice ?? ""}
+      </p>
+      <p className="sr-only" role="status">
+        {toast}
+      </p>
       <header className="game-header">
         <a
           className="brand"
@@ -417,15 +484,9 @@ export default function App() {
         </div>
       </header>
       {state.connection !== "connected" && (
-        <div
-          className={view ? "connection-note" : "connection-banner"}
-          role="status"
-        >
+        <div className={view ? "connection-note" : "connection-banner"}>
           {!view && <span className="spinner" />}
-          {state.message ||
-            (state.connection === "connecting"
-              ? "Conectando a sala…"
-              : "Reconectando. Sua partida está guardada.")}
+          {connectionMessage}
         </div>
       )}
       {state.message && state.connection === "connected" && (
@@ -442,11 +503,7 @@ export default function App() {
       )}
       {view ? (
         <>
-          {view.notice && (
-            <p className="connection-banner" role="status">
-              {view.notice}
-            </p>
-          )}
+          {view.notice && <p className="connection-banner">{view.notice}</p>}
           {!view.me && room.session.role === "player" ? (
             <section className="connecting-screen">
               <h1>Você saiu da partida.</h1>
@@ -919,7 +976,7 @@ export default function App() {
         </Modal>
       )}
       {toast && (
-        <div className="toast" role="status">
+        <div className="toast" aria-hidden="true">
           {toast}
         </div>
       )}

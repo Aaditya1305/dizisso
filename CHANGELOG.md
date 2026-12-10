@@ -4,6 +4,10 @@ Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numer
 
 ## Não publicado
 
+### Corrigido
+
+- A tela de falha permite apagar os dados locais do jogo após confirmação e mostra uma referência curta (#49).
+
 ### Segurança
 
 - CSP no build publicado, com origens de recursos/conexões restritas e configuração de relays validada; testes de bloqueio e de violações inesperadas (#19).

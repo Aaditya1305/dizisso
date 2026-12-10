@@ -460,6 +460,9 @@ export default function App() {
             </section>
           ) : view.phase === "lobby" ? (
             <Lobby
+              onRemovePlayer={(playerId) =>
+                setConfirmAction({ type: "remove", playerId })
+              }
               view={view}
               send={send}
               copy={copy}

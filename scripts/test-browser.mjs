@@ -588,6 +588,9 @@ try {
       name: "Retirar Pessoa 2?",
     });
     await expect(removeDialog).toBeVisible();
+    await expect(removeDialog).toContainText(
+      "Essa pessoa será retirada da sala de espera.",
+    );
     await expect(host.getByTestId("lobby-player")).toHaveCount(count);
     await removeDialog
       .getByRole("button", { name: "Cancelar", exact: true })

@@ -380,29 +380,36 @@ describe("Reciclagem e desconexões", () => {
     expect(state.players[1].hand).toHaveLength(hand.length - 2);
     conserved(state);
   });
-  it("a ajuda na votação evita as duas cartas do jogador desconectado", () => {
-    let state = setConnected(readyToVote(3), "p1", false);
-    const ownIndex = state.table.findIndex((card) => card.ownerId === "p1");
-    const drawOwn = () => (ownIndex + 0.5) / state.table.length;
+  it.each([0, 1])(
+    "a ajuda na votação não escolhe a carta %i do jogador desconectado",
+    (index) => {
+      let state = setConnected(readyToVote(3), "p1", false);
+      const ownIndexes = state.table.flatMap((card, slot) =>
+        card.ownerId === "p1" ? [slot] : [],
+      );
+      expect(ownIndexes).toHaveLength(2);
+      const drawOwn = () => (ownIndexes[index] + 0.5) / state.table.length;
 
-    state = act(
-      state,
-      owner,
-      { type: "assist", playerId: "p1" },
-      1500,
-      drawOwn,
-    );
+      state = act(
+        state,
+        owner,
+        { type: "assist", playerId: "p1" },
+        1500,
+        drawOwn,
+      );
 
-    const voted = state.table.find((card) => card.slot === state.votes.p1);
-    expect(voted).toBeDefined();
-    expect(voted!.ownerId).not.toBe("p1");
-    expect(state.phase).toBe("vote");
-  });
+      const voted = state.table.find((card) => card.slot === state.votes.p1);
+      expect(voted).toBeDefined();
+      expect(voted!.ownerId).not.toBe("p1");
+      expect(state.phase).toBe("vote");
+    },
+  );
   it("pula após o primeiro voto sem pontuar nem carregar votos para outra rodada", () => {
     let state = readyToVote(3);
     const correct = state.table.find((card) => card.ownerId === "p0")!.slot;
     state.players[1].score = 7;
     state = act(state, actor("p1"), { type: "vote", slot: correct }, 1800);
+    expect(state.votes.p1).toBe(correct);
     const cards = state.table.map((card) => card.cardId);
 
     const skipped = act(state, owner, { type: "skip-round" }, 1900, rng());

@@ -1,4 +1,9 @@
-import { readBrandValue, writeBrandValue } from "./network/compat";
+import {
+  browserStorage,
+  readBrandValue,
+  WIRE_NAMESPACE,
+  writeBrandValue,
+} from "./network/compat";
 import { useEffect, useRef, useState } from "react";
 import { CARD_IDS, provisionalDeck } from "./cards";
 import { COLORS, type Action, type View } from "./engine/types";
@@ -46,11 +51,15 @@ function describePhase(view: View, screen: boolean): string {
     case "submit":
       return screen || narrating
         ? `${round} A turma está escolhendo as cartas.`
-        : `${round} Hora de escolher suas cartas.`;
+        : view.me?.submitted.length
+          ? `${round} Suas cartas foram enviadas.`
+          : `${round} Hora de escolher suas cartas.`;
     case "vote":
       return screen || narrating
         ? `${round} A turma está votando.`
-        : `${round} Hora de votar.`;
+        : view.me?.vote != null
+          ? `${round} Seu voto está guardado.`
+          : `${round} Hora de votar.`;
     case "reveal":
       return `${round} Confira os votos e os pontos.`;
     case "finished":
@@ -164,6 +173,7 @@ export default function App() {
   const [room, setRoom] = useState<Room | null>(null);
   const roomRef = useRef<Room | null>(null);
   const gameRef = useRef<HTMLElement>(null);
+  const focusedStage = useRef("");
   useEffect(() => {
     const erased = (event: StorageEvent) => {
       if (event.key !== "dizisso.erase.v1" || !event.newValue) return;
@@ -183,7 +193,15 @@ export default function App() {
   const [boardOpen, setBoardOpen] = useState(false);
   const [zoom, setZoom] = useState<number | null>(null);
   const [screen, setScreen] = useState(false);
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState<{
+    message: string;
+    duration: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), toast.duration);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
   const [phaseAnnouncement, setPhaseAnnouncement] = useState("");
   const [leaving, setLeaving] = useState(false);
   const [confirmAction, setConfirmAction] = useState<Action | null>(null);
@@ -203,6 +221,31 @@ export default function App() {
           : "Reconectando. Sua partida está guardada.");
   const now = useClock(view?.serverTime);
   const sound = useSound();
+  const [vibration, setVibration] = useState(
+    () => readBrandValue("vibration") !== "false",
+  );
+  useEffect(() => {
+    const syncVibration = (event: StorageEvent) => {
+      if (event.storageArea !== browserStorage()) return;
+      if (
+        event.key === null ||
+        event.key === "dizisso.vibration" ||
+        event.key === `${WIRE_NAMESPACE}.vibration`
+      )
+        setVibration(readBrandValue("vibration") !== "false");
+    };
+    window.addEventListener("storage", syncVibration);
+    return () => window.removeEventListener("storage", syncVibration);
+  }, []);
+  const toggleVibration = () => {
+    const enabled = !vibration;
+    setVibration(enabled);
+    try {
+      writeBrandValue("vibration", String(enabled));
+    } catch {
+      // A preferência ainda funciona nesta aba quando o armazenamento falha.
+    }
+  };
   const rawCode = normalizeCode(
     new URLSearchParams(location.search).get("sala") ?? "",
   );
@@ -213,9 +256,8 @@ export default function App() {
     sound.prime();
     roomRef.current?.send(action);
   };
-  const notify = (message: string) => {
-    setToast(message);
-    setTimeout(() => setToast(""), 3500);
+  const notify = (message: string, duration = 3500) => {
+    setToast({ message, duration });
   };
   const copy = async (text: string) => {
     try {
@@ -226,7 +268,7 @@ export default function App() {
           : "Código copiado!",
       );
     } catch {
-      setToast(`Copie: ${text}`);
+      notify(`Copie: ${text}`, 8000);
     }
   };
   const attach = async (factory: () => Promise<Room>) => {
@@ -302,23 +344,35 @@ export default function App() {
     setMenu(false);
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [view?.phase, view?.round]);
+  const dialogOpen =
+    menu || rules || about || boardOpen || zoom !== null || leaving || confirmAction !== null;
+  const stage = view ? `${view.round}:${view.phase}` : "";
   useEffect(() => {
+    if (!stage) {
+      focusedStage.current = "";
+      setPhaseAnnouncement("");
+      return;
+    }
+    if (dialogOpen) return;
     setPhaseAnnouncement(phaseMessage);
-    if (!phaseMessage) return;
+    if (focusedStage.current === stage) return;
     const frame = requestAnimationFrame(() => {
-      const game = gameRef.current;
-      if (!game || game.querySelector("dialog[open]")) return;
-      const title = game.querySelector("h1");
+      const title = gameRef.current?.querySelector("h1");
       if (!title) return;
+      focusedStage.current = stage;
       title.tabIndex = -1;
       title.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [phaseMessage, room]);
+  }, [dialogOpen, phaseMessage, stage]);
   useEffect(() => {
     if (!view || ["lobby", "finished"].includes(view.phase)) return;
     sound.chime(view.phase === "reveal");
-    if (document.visibilityState === "visible" && navigator.vibrate)
+    if (
+      vibration &&
+      document.visibilityState === "visible" &&
+      navigator.vibrate
+    )
       navigator.vibrate(
         view.phase === "clue" && view.me?.id === view.narratorId
           ? [70, 50, 70]
@@ -428,8 +482,8 @@ export default function App() {
       <p className="sr-only" role="status">
         {view?.notice ?? ""}
       </p>
-      <p className="sr-only" role="status">
-        {toast}
+      <p className="sr-only" role="status" data-testid="toast-status">
+        {toast?.message ?? ""}
       </p>
       <header className="game-header">
         <a
@@ -717,6 +771,23 @@ export default function App() {
               />
             </button>
             <button
+              type="button"
+              role="switch"
+              aria-label="Vibração"
+              aria-checked={vibration}
+              onClick={toggleVibration}
+            >
+              <Icon name="vibration" />
+              <span>
+                <b>Vibração</b>
+                <small>Vibrações ao mudar de etapa.</small>
+              </span>
+              <span
+                className={`switch-indicator ${vibration ? "on" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+            <button
               onClick={() =>
                 copy(
                   invitation(
@@ -977,7 +1048,7 @@ export default function App() {
       )}
       {toast && (
         <div className="toast" aria-hidden="true">
-          {toast}
+          {toast.message}
         </div>
       )}
     </main>

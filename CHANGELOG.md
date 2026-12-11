@@ -4,6 +4,14 @@ Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numer
 
 ## Não publicado
 
+### Adicionado
+
+- As opções da partida permitem desligar a vibração e salvam a preferência neste navegador (#51).
+
+### Corrigido
+
+- Cliques e toques no espaçamento interno dos modais não os fecham mais; o fundo externo, Escape e o botão de fechar continuam funcionando (#41).
+
 ### Segurança
 
 - CSP no build publicado, com origens de recursos/conexões restritas e configuração de relays validada; testes de bloqueio e de violações inesperadas (#19).
@@ -23,6 +31,10 @@ Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numer
 - Estrutura de governança para contribuições: código de conduta, formulários de issues e modelo de pull request.
 - O carrossel respeita a preferência de movimento reduzido. Os controles têm alvos maiores, e os pontos e campos de entrada têm mais contraste (#56).
 - Documentação preparada para contribuições externas.
+
+### Experiência de uso
+
+- Avisos consecutivos não somem antes da hora; o aviso de cópia manual também desaparece (#40).
 
 ## 1.0.0 — versão inicial (versão declarada no package.json)
 

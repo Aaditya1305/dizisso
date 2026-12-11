@@ -1,10 +1,6 @@
 import { useState } from "react";
 import { asset, provisionalDeck } from "../cards";
-import {
-  cleanDisplayText,
-  limitDisplayText,
-  NAME_LIMIT,
-} from "../engine/displayText";
+import { cleanDisplayText, NAME_LIMIT } from "../engine/displayText";
 import { normalizeCode } from "../network/crypto";
 import type { Session } from "../network/storage";
 import { Card } from "./Card";
@@ -168,9 +164,7 @@ export function Home({
                     name="name"
                     placeholder="Como podemos te chamar?"
                     value={name}
-                    onChange={(e) =>
-                      setName(limitDisplayText(e.target.value, NAME_LIMIT))
-                    }
+                    onChange={(e) => setName(e.target.value)}
                     minLength={2}
                     required
                     disabled={busy}

@@ -63,7 +63,7 @@ export function cleanName(name: string): string {
 function nameKey(name: string): string {
   return name
     .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[\p{Diacritic}\p{Default_Ignorable_Code_Point}]/gu, "")
     .toLocaleLowerCase("pt-BR");
 }
 export function addPlayer(

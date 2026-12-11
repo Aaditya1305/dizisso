@@ -1,19 +1,14 @@
+import { graphemeSegments } from "unicode-segmenter/grapheme";
+
 export const NAME_LIMIT = 22;
 export const CLUE_LIMIT = 120;
 
-const segmenter =
-  typeof Intl.Segmenter === "function"
-    ? new Intl.Segmenter("pt-BR", { granularity: "grapheme" })
-    : undefined;
-
-export function limitDisplayText(value: string, limit: number): string {
+function limitDisplayText(value: string, limit: number): string {
   if (value.length <= limit) return value;
   let result = "";
-  const parts = segmenter ? segmenter.segment(value) : value;
-  for (const part of parts) {
-    const text = typeof part === "string" ? part : part.segment;
-    if (result.length + text.length > limit) break;
-    result += text;
+  for (const { segment } of graphemeSegments(value)) {
+    if (result.length + segment.length > limit) break;
+    result += segment;
   }
   return result;
 }
@@ -25,5 +20,6 @@ export function cleanDisplayText(value: string, limit: number): string {
     .normalize("NFC")
     .trim()
     .replace(/ +/g, " ");
+  if (!text.replace(/\p{Default_Ignorable_Code_Point}/gu, "")) return "";
   return limitDisplayText(text, limit).trimEnd();
 }

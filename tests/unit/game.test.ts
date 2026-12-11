@@ -88,6 +88,8 @@ describe("Regras e privacidade", () => {
   it("respeita o limite do nome e da pista sem partir um grafema", () => {
     const name = "a".repeat(20);
     expect(cleanName(name + "👩‍🔧")).toBe(name);
+    expect(cleanName("a".repeat(21) + "e\u0301")).toBe("a".repeat(21) + "é");
+    expect(cleanName("\u200d\ufe0f")).toBe("");
     expect(cleanName("a".repeat(17) + "👩‍🔧")).toBe("a".repeat(17) + "👩‍🔧");
 
     const state = game(3);
@@ -104,6 +106,9 @@ describe("Regras e privacidade", () => {
     state = addPlayer(state, "p0", "Ána");
     state = setConnected(state, "p0", false);
     expect(() => addPlayer(state, "p1", "  AN\u200bA  ")).toThrow(
+      /nome já está em uso/,
+    );
+    expect(() => addPlayer(state, "p1", "AN\u200dA")).toThrow(
       /nome já está em uso/,
     );
     const resumed = addPlayer(state, "p0", "  ANA  ");

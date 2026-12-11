@@ -1,10 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Action, View } from "../engine/types";
-import {
-  cleanDisplayText,
-  CLUE_LIMIT,
-  limitDisplayText,
-} from "../engine/displayText";
+import { cleanDisplayText, CLUE_LIMIT } from "../engine/displayText";
 import { Carousel } from "./Carousel";
 import { Card } from "./Card";
 import { Icon } from "./Icon";
@@ -237,7 +233,7 @@ export function Play({
               id="clue-field"
               value={clue}
               onChange={(e) => {
-                setClue(limitDisplayText(e.target.value, CLUE_LIMIT));
+                setClue(e.target.value);
                 setNotice("");
               }}
               placeholder="Uma palavra, uma frase, um mistério…"

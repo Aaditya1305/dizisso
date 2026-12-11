@@ -1,4 +1,9 @@
-import { readBrandValue, writeBrandValue } from "./network/compat";
+import {
+  browserStorage,
+  readBrandValue,
+  WIRE_NAMESPACE,
+  writeBrandValue,
+} from "./network/compat";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { CARD_IDS, provisionalDeck } from "./cards";
 import { COLORS, type Action, type View } from "./engine/types";
@@ -14,7 +19,7 @@ import { Board, currentMovement, movementText, Pawn } from "./components/Board";
 import { Card } from "./components/Card";
 import { Home } from "./components/Home";
 import { Icon } from "./components/Icon";
-import { About, Rules } from "./components/LazyPanels";
+import { About, PanelLoadBoundary, Rules } from "./components/LazyPanels";
 import { Modal } from "./components/Modal";
 import { Play } from "./components/Play";
 
@@ -158,13 +163,46 @@ export default function App() {
   const [boardOpen, setBoardOpen] = useState(false);
   const [zoom, setZoom] = useState<number | null>(null);
   const [screen, setScreen] = useState(false);
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState<{
+    message: string;
+    duration: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), toast.duration);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
   const [leaving, setLeaving] = useState(false);
   const [confirmAction, setConfirmAction] = useState<Action | null>(null);
   const wakeLock = useRef<WakeLock | null>(null);
   const { view } = state;
   const now = useClock(view?.serverTime);
   const sound = useSound();
+  const [vibration, setVibration] = useState(
+    () => readBrandValue("vibration") !== "false",
+  );
+  useEffect(() => {
+    const syncVibration = (event: StorageEvent) => {
+      if (event.storageArea !== browserStorage()) return;
+      if (
+        event.key === null ||
+        event.key === "dizisso.vibration" ||
+        event.key === `${WIRE_NAMESPACE}.vibration`
+      )
+        setVibration(readBrandValue("vibration") !== "false");
+    };
+    window.addEventListener("storage", syncVibration);
+    return () => window.removeEventListener("storage", syncVibration);
+  }, []);
+  const toggleVibration = () => {
+    const enabled = !vibration;
+    setVibration(enabled);
+    try {
+      writeBrandValue("vibration", String(enabled));
+    } catch {
+      // A preferência ainda funciona nesta aba quando o armazenamento falha.
+    }
+  };
   const rawCode = normalizeCode(
     new URLSearchParams(location.search).get("sala") ?? "",
   );
@@ -175,9 +213,8 @@ export default function App() {
     sound.prime();
     roomRef.current?.send(action);
   };
-  const notify = (message: string) => {
-    setToast(message);
-    setTimeout(() => setToast(""), 3500);
+  const notify = (message: string, duration = 3500) => {
+    setToast({ message, duration });
   };
   const copy = async (text: string) => {
     try {
@@ -188,7 +225,7 @@ export default function App() {
           : "Código copiado!",
       );
     } catch {
-      setToast(`Copie: ${text}`);
+      notify(`Copie: ${text}`, 8000);
     }
   };
   const attach = async (factory: (client: typeof Room) => Promise<Room>) => {
@@ -201,7 +238,9 @@ export default function App() {
         throw new Error(
           "Abra o jogo pelo endereço HTTPS para conectar com segurança.",
         );
-      const { Room: client } = await import("./network/room");
+      const { Room: client } = await import("./network/room").catch(() => {
+        throw new Error("Não foi possível carregar a sala. Recarregue a página e tente novamente.");
+      });
       const created = await factory(client);
       roomRef.current?.close();
       roomRef.current = created;
@@ -268,7 +307,11 @@ export default function App() {
   useEffect(() => {
     if (!view || ["lobby", "finished"].includes(view.phase)) return;
     sound.chime(view.phase === "reveal");
-    if (document.visibilityState === "visible" && navigator.vibrate)
+    if (
+      vibration &&
+      document.visibilityState === "visible" &&
+      navigator.vibrate
+    )
       navigator.vibrate(
         view.phase === "clue" && view.me?.id === view.narratorId
           ? [70, 50, 70]
@@ -465,23 +508,34 @@ export default function App() {
               </button>
             </section>
           ) : view.phase === "lobby" ? (
-            <Suspense
+            <PanelLoadBoundary
               fallback={
                 <section className="connecting-screen">
-                  <p role="status">Carregando a sala…</p>
+                  <p role="alert">Não foi possível carregar a sala de espera.</p>
+                  <button className="button secondary" onClick={() => location.reload()}>
+                    Recarregar o jogo
+                  </button>
                 </section>
               }
             >
-              <Lobby
-                view={view}
-                send={send}
-                copy={copy}
-                online={state.connection === "connected"}
-                pending={state.pending}
-                onRules={() => setRules(true)}
-                hostFingerprint={room.session.hostFingerprint}
-              />
-            </Suspense>
+              <Suspense
+                fallback={
+                  <section className="connecting-screen">
+                    <p role="status">Carregando a sala…</p>
+                  </section>
+                }
+              >
+                <Lobby
+                  view={view}
+                  send={send}
+                  copy={copy}
+                  online={state.connection === "connected"}
+                  pending={state.pending}
+                  onRules={() => setRules(true)}
+                  hostFingerprint={room.session.hostFingerprint}
+                />
+              </Suspense>
+            </PanelLoadBoundary>
           ) : showFinal ? (
             <Podium view={view} send={send} now={now} />
           ) : presentation ? (
@@ -671,6 +725,23 @@ export default function App() {
               </span>
               <span
                 className={`switch-indicator ${sound.enabled ? "on" : ""}`}
+              />
+            </button>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Vibração"
+              aria-checked={vibration}
+              onClick={toggleVibration}
+            >
+              <Icon name="vibration" />
+              <span>
+                <b>Vibração</b>
+                <small>Vibrações ao mudar de etapa.</small>
+              </span>
+              <span
+                className={`switch-indicator ${vibration ? "on" : ""}`}
+                aria-hidden="true"
               />
             </button>
             <button
@@ -934,7 +1005,7 @@ export default function App() {
       )}
       {toast && (
         <div className="toast" role="status">
-          {toast}
+          {toast.message}
         </div>
       )}
     </main>

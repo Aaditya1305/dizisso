@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { Component, lazy, Suspense, type ReactNode } from "react";
 import { Modal } from "./Modal";
 
 const AboutContent = lazy(() =>
@@ -8,24 +8,51 @@ const RulesContent = lazy(() =>
   import("./Rules").then((mod) => ({ default: mod.Rules })),
 );
 
+export class PanelLoadBoundary extends Component<
+  { children: ReactNode; fallback: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
 export function About({ onClose }: { onClose: () => void }) {
   return (
-    <Suspense
+    <PanelLoadBoundary
       fallback={
         <Modal title="Sobre o Dizisso" onClose={onClose}>
-          <p role="status">Carregando…</p>
+          <p role="alert">Não foi possível carregar este painel.</p>
         </Modal>
       }
     >
-      <AboutContent onClose={onClose} />
-    </Suspense>
+      <Suspense
+        fallback={
+          <Modal title="Sobre o Dizisso" onClose={onClose}>
+            <p role="status">Carregando…</p>
+          </Modal>
+        }
+      >
+        <AboutContent onClose={onClose} />
+      </Suspense>
+    </PanelLoadBoundary>
   );
 }
 
 export function Rules({ onClose }: { onClose: () => void }) {
   return (
-    <Suspense fallback={<p role="status">Carregando o manual…</p>}>
-      <RulesContent onClose={onClose} />
-    </Suspense>
+    <PanelLoadBoundary
+      fallback={<p role="alert">Não foi possível carregar o manual.</p>}
+    >
+      <Suspense fallback={<p role="status">Carregando o manual…</p>}>
+        <RulesContent onClose={onClose} />
+      </Suspense>
+    </PanelLoadBoundary>
   );
 }

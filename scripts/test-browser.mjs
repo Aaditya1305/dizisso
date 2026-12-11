@@ -873,6 +873,10 @@ try {
       const narrator = byId.get(storyteller.id);
       await expect(narrator.locator(".hand-screen")).toBeVisible();
       if (turn === 0) {
+        await expect(narrator.getByLabel("Sua pista")).toHaveCSS(
+          "border-top-color",
+          "rgb(96, 143, 132)",
+        );
         const carousel = narrator.locator(".hand-screen .carousel");
         const inactiveDot = narrator
           .locator(".hand-screen .carousel-dots button")

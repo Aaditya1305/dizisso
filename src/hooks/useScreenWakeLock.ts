@@ -7,6 +7,7 @@ export function useScreenWakeLock(room: Room | null) {
 
     let lock: WakeLockSentinel | undefined;
     let pending = false;
+    let retryWhenSettled = false;
     let closed = false;
     const requestWake = async () => {
       if (
@@ -27,14 +28,23 @@ export function useScreenWakeLock(room: Room | null) {
         /* Recurso opcional; sem bloquear a partida. */
       } finally {
         pending = false;
+        if (retryWhenSettled && !closed) {
+          retryWhenSettled = false;
+          void requestWake();
+        }
       }
     };
 
+    const visibilityChanged = () => {
+      if (document.visibilityState !== "visible") return;
+      if (pending) retryWhenSettled = true;
+      else void requestWake();
+    };
     void requestWake();
-    document.addEventListener("visibilitychange", requestWake);
+    document.addEventListener("visibilitychange", visibilityChanged);
     return () => {
       closed = true;
-      document.removeEventListener("visibilitychange", requestWake);
+      document.removeEventListener("visibilitychange", visibilityChanged);
       if (lock && !lock.released) void lock.release().catch(() => {});
     };
   }, [room]);

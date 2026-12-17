@@ -4,6 +4,7 @@ import {
   addPlayer,
   createGame,
   displayedScore,
+  hasPendingAssistAction,
   project,
   RuleError,
   setConnected,
@@ -19,6 +20,22 @@ const rng =
   };
 const owner = { playerId: "p0", isOwner: true };
 const actor = (playerId: string) => ({ playerId, isOwner: false });
+
+function pendingAssists(state: GameState) {
+  const view = project(state, owner);
+  return view.players
+    .filter(
+      (player) =>
+        !player.connected &&
+        hasPendingAssistAction(
+          view.phase,
+          player.id === view.narratorId,
+          player.submitted,
+          player.voted,
+        ),
+    )
+    .map((player) => player.id);
+}
 function game(count = 5) {
   let state = createGame("ABCD2345", ids, 1000, rng());
   for (let i = 0; i < count; i++)
@@ -75,6 +92,32 @@ function conserved(state: GameState) {
   expect([...all].sort((a, b) => a - b)).toEqual(ids);
 }
 describe("Regras e privacidade", () => {
+  it("oferece ajuda apenas para envio ou voto pendente de jogador desconectado", () => {
+    let state = game(4);
+    state = setConnected(state, "p1", false);
+    expect(pendingAssists(state)).toEqual([]);
+
+    state = act(state, owner, {
+      type: "clue",
+      cardId: state.players[0].hand[0],
+      clue: "Vento",
+    });
+    state = act(state, actor("p2"), {
+      type: "submit",
+      cardIds: state.players[2].hand.slice(0, 1),
+    });
+    for (const id of ["p0", "p2"]) state = setConnected(state, id, false);
+    expect(pendingAssists(state)).toEqual(["p1"]);
+
+    state = readyToVote(4);
+    const correct = state.table.find((card) => card.ownerId === "p0")!.slot;
+    state = act(state, actor("p1"), { type: "vote", slot: correct });
+    for (const id of ["p0", "p1", "p2"]) state = setConnected(state, id, false);
+    expect(pendingAssists(state)).toEqual(["p2"]);
+    state = act(state, owner, { type: "assist", playerId: "p2" });
+    expect(state.votes.p2).toBeDefined();
+    expect(pendingAssists(state)).toEqual([]);
+  });
   it.each([3, 4, 5, 6, 7, 8, 9, 10])(
     "inicia com %i participantes, mãos distintas e cores únicas",
     (count) => {
@@ -191,6 +234,32 @@ describe("Regras e privacidade", () => {
   });
 });
 describe("Pontuação e apresentação", () => {
+  it.each([0, 1])(
+    "com três pessoas, a carta %i da mesma mão pode dar bônus",
+    (index) => {
+      let state = readyToVote(3);
+      const correct = state.table.find((card) => card.ownerId === "p0")!.slot;
+      const decoys = state.table.filter((card) => card.ownerId === "p1");
+      expect(decoys).toHaveLength(2);
+
+      state = act(state, actor("p1"), { type: "vote", slot: correct }, 2000);
+      state = act(
+        state,
+        actor("p2"),
+        { type: "vote", slot: decoys[index].slot },
+        2000,
+      );
+
+      expect(state.phase).toBe("reveal");
+      expect(state.result?.outcome).toBe("balanced");
+      expect(
+        state.result?.awards.filter((award) => award.reason === "decoy"),
+      ).toEqual([{ playerId: "p1", points: 1, reason: "decoy" }]);
+      expect(state.players.map((player) => player.score)).toEqual([3, 4, 0]);
+      conserved(state);
+    },
+  );
+
   it("alguns acertam: narrador e acertos ganham 3, bônus são independentes", () => {
     const state = voteScenario(2);
     expect(state.result?.outcome).toBe("balanced");
@@ -362,6 +431,66 @@ describe("Reciclagem e desconexões", () => {
     expect(state.players.every((p) => p.score === 0)).toBe(true);
     conserved(state);
   });
+  it("a ajuda envia duas cartas distintas de uma mão com três jogadores", () => {
+    let state = game(3);
+    state = act(state, owner, {
+      type: "clue",
+      cardId: state.players[0].hand[0],
+      clue: "Mar",
+    });
+    const hand = [...state.players[1].hand];
+    state = setConnected(state, "p1", false);
+
+    state = act(state, owner, { type: "assist", playerId: "p1" }, 1500, rng());
+
+    const submitted = state.submissions.p1;
+    expect(new Set(submitted).size).toBe(2);
+    expect(submitted.every((card) => hand.includes(card))).toBe(true);
+    expect(state.players[1].hand).toHaveLength(hand.length - 2);
+    conserved(state);
+  });
+  it.each([0, 1])(
+    "a ajuda na votação não escolhe a carta %i do jogador desconectado",
+    (index) => {
+      let state = setConnected(readyToVote(3), "p1", false);
+      const ownIndexes = state.table.flatMap((card, slot) =>
+        card.ownerId === "p1" ? [slot] : [],
+      );
+      expect(ownIndexes).toHaveLength(2);
+      const drawOwn = () => (ownIndexes[index] + 0.5) / state.table.length;
+
+      state = act(
+        state,
+        owner,
+        { type: "assist", playerId: "p1" },
+        1500,
+        drawOwn,
+      );
+
+      const voted = state.table.find((card) => card.slot === state.votes.p1);
+      expect(voted).toBeDefined();
+      expect(voted!.ownerId).not.toBe("p1");
+      expect(state.phase).toBe("vote");
+    },
+  );
+  it("pula após o primeiro voto sem pontuar nem carregar votos para outra rodada", () => {
+    let state = readyToVote(3);
+    const correct = state.table.find((card) => card.ownerId === "p0")!.slot;
+    state.players[1].score = 7;
+    state = act(state, actor("p1"), { type: "vote", slot: correct }, 1800);
+    expect(state.votes.p1).toBe(correct);
+    const cards = state.table.map((card) => card.cardId);
+
+    const skipped = act(state, owner, { type: "skip-round" }, 1900, rng());
+
+    expect(skipped.round).toBe(state.round + 1);
+    expect(skipped.players.map((player) => player.score)).toEqual([0, 7, 0]);
+    expect(skipped.discard).toEqual(expect.arrayContaining(cards));
+    expect(skipped.votes).toEqual({});
+    expect(skipped.result).toBeNull();
+    expect(skipped.phase).toBe("clue");
+    conserved(skipped);
+  });
 });
 
 describe("Ritmo e saída de participantes", () => {
@@ -408,6 +537,37 @@ describe("Ritmo e saída de participantes", () => {
     expect(state.players[state.narratorIndex].id).toBe("p3");
     conserved(state);
   });
+  it("mostra o aviso na rodada reiniciada e o limpa ao pular", () => {
+    const removed = act(game(5), owner, { type: "remove", playerId: "p2" });
+    expect(project(removed, actor("p1")).notice).toContain("Pessoa 2 saiu.");
+    expect(removed.round).toBe(2);
+
+    const next = act(removed, owner, { type: "skip-round" });
+    expect(next.round).toBe(3);
+    expect(project(next, actor("p1")).notice).toBeUndefined();
+    expect(removed.notice).toContain("Pessoa 2 saiu.");
+  });
+  it.each([false, true])(
+    "limpa o aviso ao avançar da revelação (final: %s)",
+    (finished) => {
+      const state = voteScenario(2);
+      state.notice = "Uma pessoa saiu na rodada anterior.";
+      if (finished) {
+        const winner = state.players[0];
+        winner.score = state.target;
+        state.result!.winners = [winner.id];
+      }
+
+      const next = act(
+        state,
+        owner,
+        { type: "next" },
+        state.result!.endsAt + 1,
+      );
+      expect(next.phase).toBe(finished ? "finished" : "clue");
+      expect(next.notice).toBeUndefined();
+    },
+  );
   it("não permite convidado retirar nem host retirar a si próprio", () => {
     expect(() =>
       act(game(), actor("p1"), { type: "remove", playerId: "p2" }),

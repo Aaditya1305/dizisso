@@ -452,6 +452,32 @@ try {
   results.modalDismissalVerified = true;
   const visual = await page(1440, 1000);
   await visual.goto(url());
+  const tabs = visual.getByRole("tablist", { name: "Entrar no jogo" });
+  const createTab = tabs.getByRole("tab", { name: "Criar uma sala" });
+  const joinTab = tabs.getByRole("tab", { name: "Entrar com código" });
+  await expect(createTab).toHaveAttribute("tabindex", "0");
+  await expect(joinTab).toHaveAttribute("tabindex", "-1");
+  await createTab.focus();
+  await visual.keyboard.press("ArrowRight");
+  await expect(joinTab).toBeFocused();
+  await expect(joinTab).toHaveAttribute("aria-selected", "true");
+  await expect(
+    visual.getByRole("tabpanel", { name: "Entrar com código" }),
+  ).toBeVisible();
+  await expect(visual.getByLabel("Código da sala")).toBeVisible();
+  await visual.keyboard.press("Home");
+  await expect(createTab).toBeFocused();
+  await expect(
+    visual.getByRole("tabpanel", { name: "Criar uma sala" }),
+  ).toBeVisible();
+  const deck = JSON.parse(
+    await readFile("public/assets/cards/manifest.json", "utf8"),
+  );
+  const cardDescription = (id) =>
+    deck.cards.find((card) => card.id === Number(id)).description;
+  await expect(
+    visual.locator('.home-art [data-card-id="27"] img'),
+  ).toHaveAttribute("alt", cardDescription(27));
   await expect(
     visual.getByRole("heading", { name: /Uma pista/ }),
   ).toBeVisible();
@@ -541,6 +567,11 @@ try {
       "connected",
       { timeout: 15000 },
     );
+    const startButton = host.getByRole("button", { name: "Começar a partida" });
+    await expect(startButton).toBeDisabled();
+    await expect(startButton).toHaveAccessibleDescription(
+      "São necessárias pelo menos três pessoas para começar.",
+    );
     const code = await host.evaluate(
       () => JSON.parse(localStorage.getItem("dizisso.session.v1")).code,
     );
@@ -571,6 +602,29 @@ try {
         ),
       ).toBe(hostPin);
     }
+    await expect(host.getByTestId("lobby-player")).toHaveCount(count);
+    await expect(
+      host.getByRole("img", { name: "QR Code do convite da sala" }),
+    ).toBeVisible();
+    await host
+      .getByTestId("lobby-player")
+      .getByRole("button", {
+        name: "Retirar Pessoa 2",
+        exact: true,
+      })
+      .click();
+    const removeDialog = host.getByRole("dialog", {
+      name: "Retirar Pessoa 2?",
+    });
+    await expect(removeDialog).toBeVisible();
+    await expect(removeDialog).toContainText(
+      "Essa pessoa será retirada da sala de espera.",
+    );
+    await expect(host.getByTestId("lobby-player")).toHaveCount(count);
+    await removeDialog
+      .getByRole("button", { name: "Cancelar", exact: true })
+      .click();
+    await expect(removeDialog).toHaveCount(0);
     await expect(host.getByTestId("lobby-player")).toHaveCount(count);
     await noOverflow(host, `lobby ${count}`);
     await screenshot(host, `lobby-${count}`);
@@ -841,6 +895,16 @@ try {
       const storyteller = state.players[state.narratorIndex];
       const narrator = byId.get(storyteller.id);
       await expect(narrator.locator(".hand-screen")).toBeVisible();
+      const handItem = narrator.locator(".carousel-item.is-active");
+      const handCard = handItem.locator(".playing-card");
+      await expect(handCard.locator("img")).toBeVisible();
+      const description = cardDescription(
+        await handCard.getAttribute("data-card-id"),
+      );
+      await expect(handCard.locator("img")).toHaveAttribute("alt", description);
+      await expect(handCard.getByRole("button")).toHaveAccessibleName(
+        `Sua carta ${Number(await handItem.getAttribute("data-index")) + 1}, ampliar. ${description}`,
+      );
       if (count === 3 && turn === 0 && !live) {
         const pattern = `**/assets/cards/carta-${String(storyteller.hand[0]).padStart(3, "0")}.webp*`;
         await narrator.route(pattern, (route) => route.abort());
@@ -1087,8 +1151,7 @@ try {
           expect(spotlight.width).toBeGreaterThan(stage.width * 0.5);
           await host
             .getByRole("button", {
-              name: "Ampliar carta do narrador",
-              exact: true,
+              name: /^Ampliar carta do narrador\./,
             })
             .click();
           await expect(

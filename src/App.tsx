@@ -7,12 +7,13 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { CARD_IDS, provisionalDeck } from "./cards";
 import { COLORS, type Action, type View } from "./engine/types";
-import { displayedScore } from "./engine/game";
+import { displayedScore, hasPendingAssistAction } from "./engine/game";
 import { Room, type RoomUpdate } from "./network/room";
 import { clearSession, readSession, type Session } from "./network/storage";
 import { eraseLocalData } from "./network/retention";
 import { formatCode, normalizeCode } from "./network/crypto";
 import { useClock } from "./hooks/useClock";
+import { useScreenWakeLock } from "./hooks/useScreenWakeLock";
 import { useSound } from "./hooks/useSound";
 import { Board, currentMovement, movementText, Pawn } from "./components/Board";
 import { Card } from "./components/Card";
@@ -31,11 +32,17 @@ const initialState: RoomUpdate = {
   relays: { connected: 0, total: 2 },
   pending: false,
 };
-type WakeLock = {
-  release: () => Promise<void>;
-  released: boolean;
-  addEventListener: (type: string, fn: () => void) => void;
-};
+function centralRoundProgress(view: View): string {
+  if (view.phase === "clue") return "Uma nova história já vai começar.";
+
+  const participants = view.players.filter((p) => p.id !== view.narratorId);
+  if (view.phase === "submit") {
+    const submitted = participants.filter((p) => p.submitted).length;
+    return `${submitted} de ${participants.length} pessoas com cartas enviadas`;
+  }
+  const voted = participants.filter((p) => p.voted).length;
+  return `${voted} de ${participants.length} votos guardados`;
+}
 
 function describePhase(view: View, screen: boolean): string {
   const narrator = view.players.find((player) => player.id === view.narratorId);
@@ -77,7 +84,7 @@ function ScoreStrip({
   presentation: boolean;
 }) {
   return (
-    <div className="score-strip" aria-label="Placar">
+    <div className="score-strip" role="group" aria-label="Placar">
       {view.players.map((p) => (
         <div
           className={`score-chip ${p.id === view.me?.id ? "is-me" : ""}`}
@@ -205,7 +212,8 @@ export default function App() {
   const [phaseAnnouncement, setPhaseAnnouncement] = useState("");
   const [leaving, setLeaving] = useState(false);
   const [confirmAction, setConfirmAction] = useState<Action | null>(null);
-  const wakeLock = useRef<WakeLock | null>(null);
+  useScreenWakeLock(room);
+  const lastSpokenMovement = useRef<number | null>(null);
   const { view } = state;
   const phaseMessage = view
     ? !view.me && room?.session.role === "player"
@@ -219,7 +227,11 @@ export default function App() {
         (state.connection === "connecting"
           ? "Conectando a sala…"
           : "Reconectando. Sua partida está guardada.");
-  const now = useClock(view?.serverTime);
+  const presentation = !!view && view.phase === "reveal";
+  const now = useClock(
+    view?.serverTime,
+    presentation ? view.result?.endsAt : undefined,
+  );
   const sound = useSound();
   const [vibration, setVibration] = useState(
     () => readBrandValue("vibration") !== "false",
@@ -249,7 +261,8 @@ export default function App() {
   const rawCode = normalizeCode(
     new URLSearchParams(location.search).get("sala") ?? "",
   );
-  const presentation = !!view && view.phase === "reveal";
+  const narrationEnabled =
+    presentation && screen && sound.enabled && "speechSynthesis" in window;
   const presentationDone = !!view?.result && now >= view.result.endsAt;
   const move = view ? currentMovement(view, now) : undefined;
   const send = (action: Action) => {
@@ -305,32 +318,6 @@ export default function App() {
       setBusy(false);
     }
   };
-  const requestWake = async () => {
-    if (
-      document.visibilityState !== "visible" ||
-      !roomRef.current ||
-      (wakeLock.current && !wakeLock.current.released)
-    )
-      return;
-    try {
-      const nav = navigator as Navigator & {
-        wakeLock?: { request: (type: string) => Promise<WakeLock> };
-      };
-      wakeLock.current = (await nav.wakeLock?.request("screen")) ?? null;
-    } catch {
-      /* Recurso opcional; sem bloquear a partida. */
-    }
-  };
-  useEffect(() => {
-    if (!room) return;
-    void requestWake();
-    document.addEventListener("visibilitychange", requestWake);
-    return () => {
-      document.removeEventListener("visibilitychange", requestWake);
-      void wakeLock.current?.release();
-      wakeLock.current = null;
-    };
-  }, [room]);
   useEffect(
     () => () => {
       roomRef.current?.close();
@@ -342,6 +329,7 @@ export default function App() {
     setZoom(null);
     setBoardOpen(false);
     setMenu(false);
+    setConfirmAction(null);
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [view?.phase, view?.round]);
   const dialogOpen =
@@ -383,21 +371,27 @@ export default function App() {
     if (move) sound.chime();
   }, [move?.startsAt]);
   useEffect(() => {
+    if (!narrationEnabled) return;
+    return () => {
+      window.speechSynthesis.cancel();
+      lastSpokenMovement.current = null;
+    };
+  }, [narrationEnabled, room]);
+  useEffect(() => {
     if (
+      !narrationEnabled ||
       !move ||
-      !sound.enabled ||
-      !screen ||
-      !("speechSynthesis" in window) ||
-      !view
+      !view ||
+      (lastSpokenMovement.current !== null &&
+        move.startsAt <= lastSpokenMovement.current)
     )
       return;
     const spoken = new SpeechSynthesisUtterance(movementText(move, view));
     spoken.lang = "pt-BR";
     spoken.rate = 1.05;
-    speechSynthesis.cancel();
-    speechSynthesis.speak(spoken);
-    return () => speechSynthesis.cancel();
-  }, [move?.startsAt, sound.enabled, screen]);
+    lastSpokenMovement.current = move.startsAt;
+    window.speechSynthesis.speak(spoken);
+  }, [move?.startsAt, narrationEnabled, room]);
   const exit = () => {
     roomRef.current?.close(true);
     roomRef.current = null;
@@ -571,6 +565,9 @@ export default function App() {
             </section>
           ) : view.phase === "lobby" ? (
             <Lobby
+              onRemovePlayer={(playerId) =>
+                setConfirmAction({ type: "remove", playerId })
+              }
               view={view}
               send={send}
               copy={copy}
@@ -653,13 +650,7 @@ export default function App() {
                     ? `${view.players.find((p) => p.id === view.narratorId)?.name} está imaginando…`
                     : `“${view.clue}”`}
                 </h1>
-                <p>
-                  {view.phase === "clue"
-                    ? "Uma nova história já vai começar."
-                    : view.phase === "submit"
-                      ? `${view.players.filter((p) => p.submitted).length} de ${view.players.length} cartas enviadas`
-                      : `${view.players.filter((p) => p.voted).length} de ${view.players.length - 1} votos guardados`}
-                </p>
+                <p>{centralRoundProgress(view)}</p>
               </div>
               <Board view={view} now={now} onCard={setZoom} />
               <ScoreStrip view={view} now={now} presentation={false} />
@@ -863,7 +854,16 @@ export default function App() {
               !["lobby", "reveal", "finished"].includes(view.phase) && (
                 <>
                   {view.players
-                    .filter((p) => !p.connected)
+                    .filter(
+                      (p) =>
+                        !p.connected &&
+                        hasPendingAssistAction(
+                          view.phase,
+                          p.id === view.narratorId,
+                          p.submitted,
+                          p.voted,
+                        ),
+                    )
                     .map((p) => (
                       <button
                         key={p.id}
@@ -1020,9 +1020,11 @@ export default function App() {
         >
           <p>
             {confirmAction.type === "remove"
-              ? view && view.players.length <= 3
-                ? "Restarão menos de três jogadores e a partida será encerrada, sem declarar vencedor."
-                : "A pessoa sai do tabuleiro. Uma rodada ainda não pontuada será cancelada sem pontos; pontos já revelados serão mantidos. A vez passa para a próxima pessoa e o jogo continua."
+              ? view?.phase === "lobby"
+                ? "Essa pessoa será retirada da sala de espera."
+                : view && view.players.length <= 3
+                  ? "Restarão menos de três jogadores e a partida será encerrada, sem declarar vencedor."
+                  : "A pessoa sai do tabuleiro. Uma rodada ainda não pontuada será cancelada sem pontos; pontos já revelados serão mantidos. A vez passa para a próxima pessoa e o jogo continua."
               : confirmAction.type === "assist"
                 ? "O jogo vai escolher uma carta ou voto ao acaso para a pessoa desconectada. Ela poderá retomar depois."
                 : "As cartas já enviadas vão para o descarte, ninguém pontua e a vez passa para a próxima pessoa."}

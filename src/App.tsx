@@ -7,7 +7,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { CARD_IDS, provisionalDeck } from "./cards";
 import { COLORS, type Action, type View } from "./engine/types";
-import { displayedScore } from "./engine/game";
+import { displayedScore, hasPendingAssistAction } from "./engine/game";
 import { Room, type RoomUpdate } from "./network/room";
 import { clearSession, readSession, type Session } from "./network/storage";
 import { eraseLocalData } from "./network/retention";
@@ -46,7 +46,7 @@ function ScoreStrip({
   presentation: boolean;
 }) {
   return (
-    <div className="score-strip" aria-label="Placar">
+    <div className="score-strip" role="group" aria-label="Placar">
       {view.players.map((p) => (
         <div
           className={`score-chip ${p.id === view.me?.id ? "is-me" : ""}`}
@@ -793,7 +793,16 @@ export default function App() {
               !["lobby", "reveal", "finished"].includes(view.phase) && (
                 <>
                   {view.players
-                    .filter((p) => !p.connected)
+                    .filter(
+                      (p) =>
+                        !p.connected &&
+                        hasPendingAssistAction(
+                          view.phase,
+                          p.id === view.narratorId,
+                          p.submitted,
+                          p.voted,
+                        ),
+                    )
                     .map((p) => (
                       <button
                         key={p.id}

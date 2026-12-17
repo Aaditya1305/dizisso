@@ -10,6 +10,8 @@ Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numer
 
 ### Corrigido
 
+- O aviso de saída permanece na rodada afetada e é limpo ao seguir para outra rodada (#30).
+- O menu do organizador só oferece ajuda quando há uma ação pendente para o jogador desconectado (#32).
 - Cliques e toques no espaçamento interno dos modais não os fecham mais; o fundo externo, Escape e o botão de fechar continuam funcionando (#41).
 
 ### Segurança
@@ -24,12 +26,14 @@ Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numer
 
 ### Manutenção
 
+- As abas iniciais respondem ao teclado e anunciam o painel ativo. O QR Code do lobby, o placar e o grupo de cartas de exemplo têm nomes acessíveis (#55).
+
 - Avaliação dos relays públicos, plano de transporte dedicado e ensaio isolado de queda/recuperação dos dois caminhos (#17).
 
 - Instruções de agentes e continuidade de manutenção removidas do versionamento; configuração de manutenção permanece local.
 
 - Estrutura de governança para contribuições: código de conduta, formulários de issues e modelo de pull request.
-- Documentação preparada para contribuições externas.
+- Documentação preparada para contribuições externas, com versões em inglês do README e dos guias de contribuição e segurança (#64).
 
 ### Experiência de uso
 

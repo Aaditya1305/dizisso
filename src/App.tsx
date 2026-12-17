@@ -182,7 +182,11 @@ export default function App() {
   useScreenWakeLock(room);
   const lastSpokenMovement = useRef<number | null>(null);
   const { view } = state;
-  const now = useClock(view?.serverTime);
+  const presentation = !!view && view.phase === "reveal";
+  const now = useClock(
+    view?.serverTime,
+    presentation ? view.result?.endsAt : undefined,
+  );
   const sound = useSound();
   const [vibration, setVibration] = useState(
     () => readBrandValue("vibration") !== "false",
@@ -212,7 +216,6 @@ export default function App() {
   const rawCode = normalizeCode(
     new URLSearchParams(location.search).get("sala") ?? "",
   );
-  const presentation = !!view && view.phase === "reveal";
   const narrationEnabled =
     presentation && screen && sound.enabled && "speechSynthesis" in window;
   const presentationDone = !!view?.result && now >= view.result.endsAt;

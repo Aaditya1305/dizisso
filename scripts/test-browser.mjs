@@ -470,6 +470,14 @@ try {
   await expect(
     visual.getByRole("tabpanel", { name: "Criar uma sala" }),
   ).toBeVisible();
+  const deck = JSON.parse(
+    await readFile("public/assets/cards/manifest.json", "utf8"),
+  );
+  const cardDescription = (id) =>
+    deck.cards.find((card) => card.id === Number(id)).description;
+  await expect(
+    visual.locator('.home-art [data-card-id="27"] img'),
+  ).toHaveAttribute("alt", cardDescription(27));
   await expect(
     visual.getByRole("heading", { name: /Uma pista/ }),
   ).toBeVisible();
@@ -862,6 +870,16 @@ try {
       const storyteller = state.players[state.narratorIndex];
       const narrator = byId.get(storyteller.id);
       await expect(narrator.locator(".hand-screen")).toBeVisible();
+      const handItem = narrator.locator(".carousel-item.is-active");
+      const handCard = handItem.locator(".playing-card");
+      await expect(handCard.locator("img")).toBeVisible();
+      const description = cardDescription(
+        await handCard.getAttribute("data-card-id"),
+      );
+      await expect(handCard.locator("img")).toHaveAttribute("alt", description);
+      await expect(handCard.getByRole("button")).toHaveAccessibleName(
+        `Sua carta ${Number(await handItem.getAttribute("data-index")) + 1}, ampliar. ${description}`,
+      );
       if (count === 3 && turn === 0 && !live) {
         const pattern = `**/assets/cards/carta-${String(storyteller.hand[0]).padStart(3, "0")}.webp*`;
         await narrator.route(pattern, (route) => route.abort());
@@ -1078,8 +1096,7 @@ try {
           expect(spotlight.width).toBeGreaterThan(stage.width * 0.5);
           await host
             .getByRole("button", {
-              name: "Ampliar carta do narrador",
-              exact: true,
+              name: /^Ampliar carta do narrador\./,
             })
             .click();
           await expect(

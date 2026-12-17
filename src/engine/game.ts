@@ -4,6 +4,7 @@ import type {
   Award,
   GameState,
   Movement,
+  Phase,
   Player,
   RoundResult,
   View,
@@ -13,6 +14,19 @@ import { COLORS } from "./types";
 
 export class RuleError extends Error {}
 export type Random = () => number;
+
+export function hasPendingAssistAction(
+  phase: Phase,
+  isNarrator: boolean,
+  submitted: boolean,
+  voted: boolean,
+): boolean {
+  return (
+    !isNarrator &&
+    ((phase === "submit" && !submitted) || (phase === "vote" && !voted))
+  );
+}
+
 export const secureRandom: Random = () =>
   crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 export function shuffle<T>(items: T[], random: Random = secureRandom): T[] {
@@ -126,6 +140,7 @@ function fillHands(state: GameState, random: Random) {
     while (player.hand.length < target) player.hand.push(draw(state, random));
 }
 function beginRound(state: GameState, random: Random) {
+  delete state.notice;
   state.submissions = {};
   state.table = [];
   state.votes = {};
@@ -356,6 +371,7 @@ export function act(
         "Espere a revelação e os movimentos terminarem.",
       );
       if (next.result.winners.length) {
+        delete next.notice;
         next.phase = "finished";
         break;
       }
@@ -399,13 +415,14 @@ export function act(
       next.narratorIndex = next.players.findIndex(
         (p) => p.id === nextNarrator.id,
       );
-      next.notice = `${leaving.name} saiu. ${scored ? "Os pontos revelados foram mantidos." : "A rodada foi encerrada sem pontos."}`;
+      const notice = `${leaving.name} saiu. ${scored ? "Os pontos revelados foram mantidos." : "A rodada foi encerrada sem pontos."}`;
       if (next.players.length < 3) {
         next.phase = "finished";
         next.endedEarly = true;
       } else if (scored && next.players.some((p) => p.score >= next.target)) {
         next.phase = "finished";
       } else beginRound(next, random);
+      next.notice = notice;
       break;
     }
     case "assist": {
@@ -418,11 +435,16 @@ export function act(
         player && !player.connected,
         "A ajuda é para jogadores desconectados.",
       );
-      if (
-        next.phase === "submit" &&
-        !next.submissions[player.id] &&
-        player.id !== story.id
-      )
+      requireRule(
+        hasPendingAssistAction(
+          next.phase,
+          player.id === story.id,
+          next.submissions[player.id] !== undefined,
+          next.votes[player.id] !== undefined,
+        ),
+        "Esse jogador não tem uma ação pendente nesta etapa.",
+      );
+      if (next.phase === "submit")
         return act(
           state,
           { playerId: player.id, isOwner: false },
@@ -436,25 +458,16 @@ export function act(
           now,
           random,
         );
-      if (
-        next.phase === "vote" &&
-        next.votes[player.id] === undefined &&
-        player.id !== story.id
-      ) {
-        const available = next.table.filter((c) => c.ownerId !== player.id);
-        return act(
-          state,
-          { playerId: player.id, isOwner: false },
-          {
-            type: "vote",
-            slot: available[Math.floor(random() * available.length)].slot,
-          },
-          now,
-          random,
-        );
-      }
-      throw new RuleError(
-        "Esse jogador não tem uma ação pendente nesta etapa.",
+      const available = next.table.filter((c) => c.ownerId !== player.id);
+      return act(
+        state,
+        { playerId: player.id, isOwner: false },
+        {
+          type: "vote",
+          slot: available[Math.floor(random() * available.length)].slot,
+        },
+        now,
+        random,
       );
     }
     case "skip-round":

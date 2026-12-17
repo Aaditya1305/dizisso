@@ -7,7 +7,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { CARD_IDS, provisionalDeck } from "./cards";
 import { COLORS, type Action, type View } from "./engine/types";
-import { displayedScore } from "./engine/game";
+import { displayedScore, hasPendingAssistAction } from "./engine/game";
 import { Room, type RoomUpdate } from "./network/room";
 import { clearSession, readSession, type Session } from "./network/storage";
 import { eraseLocalData } from "./network/retention";
@@ -42,7 +42,7 @@ function ScoreStrip({
   presentation: boolean;
 }) {
   return (
-    <div className="score-strip" aria-label="Placar">
+    <div className="score-strip" role="group" aria-label="Placar">
       {view.players.map((p) => (
         <div
           className={`score-chip ${p.id === view.me?.id ? "is-me" : ""}`}
@@ -266,6 +266,7 @@ export default function App() {
     setZoom(null);
     setBoardOpen(false);
     setMenu(false);
+    setConfirmAction(null);
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [view?.phase, view?.round]);
   useEffect(() => {
@@ -471,6 +472,9 @@ export default function App() {
             </section>
           ) : view.phase === "lobby" ? (
             <Lobby
+              onRemovePlayer={(playerId) =>
+                setConfirmAction({ type: "remove", playerId })
+              }
               view={view}
               send={send}
               copy={copy}
@@ -763,7 +767,16 @@ export default function App() {
               !["lobby", "reveal", "finished"].includes(view.phase) && (
                 <>
                   {view.players
-                    .filter((p) => !p.connected)
+                    .filter(
+                      (p) =>
+                        !p.connected &&
+                        hasPendingAssistAction(
+                          view.phase,
+                          p.id === view.narratorId,
+                          p.submitted,
+                          p.voted,
+                        ),
+                    )
                     .map((p) => (
                       <button
                         key={p.id}
@@ -920,9 +933,11 @@ export default function App() {
         >
           <p>
             {confirmAction.type === "remove"
-              ? view && view.players.length <= 3
-                ? "Restarão menos de três jogadores e a partida será encerrada, sem declarar vencedor."
-                : "A pessoa sai do tabuleiro. Uma rodada ainda não pontuada será cancelada sem pontos; pontos já revelados serão mantidos. A vez passa para a próxima pessoa e o jogo continua."
+              ? view?.phase === "lobby"
+                ? "Essa pessoa será retirada da sala de espera."
+                : view && view.players.length <= 3
+                  ? "Restarão menos de três jogadores e a partida será encerrada, sem declarar vencedor."
+                  : "A pessoa sai do tabuleiro. Uma rodada ainda não pontuada será cancelada sem pontos; pontos já revelados serão mantidos. A vez passa para a próxima pessoa e o jogo continua."
               : confirmAction.type === "assist"
                 ? "O jogo vai escolher uma carta ou voto ao acaso para a pessoa desconectada. Ela poderá retomar depois."
                 : "As cartas já enviadas vão para o descarte, ninguém pontua e a vez passa para a próxima pessoa."}

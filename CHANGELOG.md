@@ -37,6 +37,7 @@ Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numer
 - A sala de espera confirma a retirada de cada jogador e informa quando a partida ainda não pode começar (#50).
 
 - Estrutura de governança para contribuições: código de conduta, formulários de issues e modelo de pull request.
+- O carrossel respeita a preferência de movimento reduzido. Os controles têm alvos maiores, e os pontos e campos de entrada têm mais contraste (#56).
 - Documentação preparada para contribuições externas, com versões em inglês do README e dos guias de contribuição e segurança (#64).
 
 ### Experiência de uso

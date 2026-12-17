@@ -16,6 +16,7 @@ Mudanças relevantes do Dizisso serão registradas aqui. O projeto utiliza numer
 - Tela central mostra quantas pessoas já enviaram suas cartas, sem contar quem narrou a rodada (#33).
 - A narração da tela central pode terminar suas frases durante a revelação, mesmo quando começa outro movimento (#44).
 - O relógio de animação atualiza a tela apenas até o fim da revelação (#45).
+- A mão exibe as cartas ao lado da pista e do botão de envio em telas baixas na horizontal (#52).
 - Cliques e toques no espaçamento interno dos modais não os fecham mais; o fundo externo, Escape e o botão de fechar continuam funcionando (#41).
 
 ### Segurança

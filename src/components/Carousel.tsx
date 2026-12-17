@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useCardImage } from "../hooks/useCardImage";
 import { Card } from "./Card";
 import { Icon } from "./Icon";
 type Item = {
@@ -24,6 +25,7 @@ export function Carousel({
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
+  const activeImage = useCardImage(items[index]?.cardId);
   const [drag, setDrag] = useState<{ i: number; y: number } | null>(null);
   const start = useRef<{ x: number; y: number; i: number } | null>(null);
   const hasDragged = useRef(false);
@@ -44,13 +46,22 @@ export function Carousel({
         left:
           item.offsetLeft -
           (scroller.current.clientWidth - item.clientWidth) / 2,
-        behavior: "smooth",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
       });
     setIndex(next);
     onSelect(next);
   };
   return (
     <section className="carousel-section" aria-label={label}>
+      <p className="sr-only" role="status">
+        {activeImage.status === "error"
+          ? "A imagem não carregou."
+          : activeImage.status === "idle" || activeImage.status === "loading"
+            ? "Carregando imagem…"
+            : ""}
+      </p>
       <div
         className="carousel"
         ref={scroller}

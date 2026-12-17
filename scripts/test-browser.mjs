@@ -567,6 +567,11 @@ try {
       "connected",
       { timeout: 15000 },
     );
+    const startButton = host.getByRole("button", { name: "Começar a partida" });
+    await expect(startButton).toBeDisabled();
+    await expect(startButton).toHaveAccessibleDescription(
+      "São necessárias pelo menos três pessoas para começar.",
+    );
     const code = await host.evaluate(
       () => JSON.parse(localStorage.getItem("dizisso.session.v1")).code,
     );
@@ -601,6 +606,26 @@ try {
     await expect(
       host.getByRole("img", { name: "QR Code do convite da sala" }),
     ).toBeVisible();
+    await host
+      .getByTestId("lobby-player")
+      .getByRole("button", {
+        name: "Retirar Pessoa 2",
+        exact: true,
+      })
+      .click();
+    const removeDialog = host.getByRole("dialog", {
+      name: "Retirar Pessoa 2?",
+    });
+    await expect(removeDialog).toBeVisible();
+    await expect(removeDialog).toContainText(
+      "Essa pessoa será retirada da sala de espera.",
+    );
+    await expect(host.getByTestId("lobby-player")).toHaveCount(count);
+    await removeDialog
+      .getByRole("button", { name: "Cancelar", exact: true })
+      .click();
+    await expect(removeDialog).toHaveCount(0);
+    await expect(host.getByTestId("lobby-player")).toHaveCount(count);
     await noOverflow(host, `lobby ${count}`);
     await screenshot(host, `lobby-${count}`);
     let central;
